@@ -55,8 +55,8 @@
                     🤖 詳細解析模型
                 </label>
                 <select id="explainModelSelect" onchange="saveExplainModel()" class="w-full px-2 py-1.5 text-xs font-medium bg-white border border-indigo-200 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500 text-gray-700">
-                    <option value="gemini-3.5-flash">Gemini 3.5 Flash（推薦·詳細均衡）</option>
-                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite（較快·輕量）</option>
+                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite（低負載·推薦）</option>
+                    <option value="gemini-3.5-flash">Gemini 3.5 Flash（標準詳細）</option>
                     <option value="gemini-3.5-pro">Gemini 3.5 Pro（深度推理）</option>
                 </select>
             </div>
@@ -263,7 +263,7 @@
                         <div class="bg-indigo-50 rounded-2xl border border-indigo-100 p-6 shadow-sm">
                             <div class="flex items-center gap-2 mb-4 flex-wrap">
                                 <span class="text-2xl">👨‍🏫</span>
-                                <h4 class="font-bold text-indigo-800 text-lg">AI 導師詳細解析 <span id="explainModelBadge" class="text-xs font-medium text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full ml-1">Gemini 3.5 Flash</span></h4>
+                                <h4 class="font-bold text-indigo-800 text-lg">AI 導師詳細解析 <span id="explainModelBadge" class="text-xs font-medium text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full ml-1">Gemini 3.5 Flash-Lite</span></h4>
                                 <button type="button" onclick="retryCurrentExplanation()" class="ml-auto text-xs px-2.5 py-1 bg-white border border-indigo-200 text-indigo-700 rounded-lg hover:bg-indigo-100 transition font-medium" title="重新生成本題解析">↻ 重新解析</button>
                                 <div id="explanationLoader" class="hidden text-sm text-indigo-600 flex items-center gap-2">
                                     <div class="loader w-4 h-4 border-2"></div> 正在撰寫詳細解析...
@@ -681,7 +681,7 @@ JSON 範例：
 
         function getSelectedExplainModel() {
             const sel = document.getElementById('explainModelSelect');
-            return (sel ? sel.value : localStorage.getItem(EXPLAIN_MODEL_STORAGE_KEY)) || 'gemini-3.5-flash';
+            return (sel ? sel.value : localStorage.getItem(EXPLAIN_MODEL_STORAGE_KEY)) || 'gemini-3.5-flash-lite';
         }
 
         function updateExplainModelBadge() {
@@ -698,7 +698,7 @@ JSON 範例：
         }
 
         function initExplainModelUI() {
-            const savedModel = localStorage.getItem(EXPLAIN_MODEL_STORAGE_KEY) || 'gemini-3.5-flash';
+            const savedModel = localStorage.getItem(EXPLAIN_MODEL_STORAGE_KEY) || 'gemini-3.5-flash-lite';
             const sel = document.getElementById('explainModelSelect');
             if (sel) sel.value = savedModel;
             updateExplainModelBadge();
@@ -976,45 +976,129 @@ JSON 範例：
             }
         }
 
-        async function callGemini(prompt, isJSON = false, extraGenConfig = {}, modelOverride = null) {
+        const inFlightRequests = new Map();
+
+        function isTransientOverloadError(status, msg) {
+            const lower = (msg || '').toLowerCase();
+            return (
+                status === 429 ||
+                status === 500 ||
+                status === 502 ||
+                status === 503 ||
+                status === 504 ||
+                lower.includes('high demand') ||
+                lower.includes('overloaded') ||
+                lower.includes('unavailable') ||
+                lower.includes('resource exhausted') ||
+                lower.includes('rate limit')
+            );
+        }
+
+        function sleepMs(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+
+        async function callGemini(prompt, isJSON = false, extraGenConfig = {}, modelOverride = null, onStatusUpdate = null) {
             const apiKey = getStoredApiKey();
             if (!apiKey) {
                 throw new Error('尚未設定 Gemini API Key！請先在左側邊欄底部貼上您的 API Key 並點擊「儲存金鑰」。');
             }
 
-            const model = modelOverride || 'gemini-3.5-flash-lite';
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
-            const body = {
-                contents: [{ role: "user", parts: [{ text: prompt }] }]
-            };
-            const genConfig = { ...extraGenConfig };
-            if (isJSON) genConfig.responseMimeType = "application/json";
-            if (Object.keys(genConfig).length > 0) body.generationConfig = genConfig;
+            const primaryModel = modelOverride || 'gemini-3.5-flash-lite';
+            const dedupeKey = `${primaryModel}::${isJSON}::${prompt}`;
+            if (inFlightRequests.has(dedupeKey)) {
+                return await inFlightRequests.get(dedupeKey);
+            }
 
-            const response = await fetch(url, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body)
-            });
+            const fallbackPool = ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-4-hydrogen'];
+            const modelsToTry = [primaryModel, ...fallbackPool.filter(m => m !== primaryModel)];
 
-            if (!response.ok) {
-                let errMsg = `HTTP ${response.status}`;
-                try {
-                    const errJson = await response.json();
-                    errMsg = errJson.error?.message || errMsg;
-                } catch (_) {
-                    errMsg = await response.text();
+            const taskPromise = (async () => {
+                let lastError = null;
+
+                for (let mIdx = 0; mIdx < modelsToTry.length; mIdx++) {
+                    const currentModel = modelsToTry[mIdx];
+                    const maxRetries = mIdx === 0 ? 2 : 1;
+
+                    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                        try {
+                            if (attempt > 0 || mIdx > 0) {
+                                const waitSec = attempt > 0 ? Math.min(4, attempt * 1.5 + Math.random()) : 0.8;
+                                if (typeof onStatusUpdate === 'function') {
+                                    onStatusUpdate(
+                                        mIdx > 0 && attempt === 0
+                                            ? `主模型尖峰中，自動切換至 ${currentModel}...`
+                                            : `伺服器尖峰中，${waitSec.toFixed(1)} 秒後自動重試 (${attempt}/${maxRetries})...`
+                                    );
+                                }
+                                await sleepMs(waitSec * 1000);
+                            }
+
+                            const controller = new AbortController();
+                            const timeoutId = setTimeout(() => controller.abort(), 35000);
+
+                            const url = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
+                            const body = {
+                                contents: [{ role: "user", parts: [{ text: prompt }] }]
+                            };
+                            const genConfig = { temperature: 0.3, ...extraGenConfig };
+                            if (isJSON) genConfig.responseMimeType = "application/json";
+                            if (Object.keys(genConfig).length > 0) body.generationConfig = genConfig;
+
+                            let response;
+                            try {
+                                response = await fetch(url, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify(body),
+                                    signal: controller.signal
+                                });
+                            } finally {
+                                clearTimeout(timeoutId);
+                            }
+
+                            if (!response.ok) {
+                                let errMsg = `HTTP ${response.status}`;
+                                try {
+                                    const errJson = await response.json();
+                                    errMsg = errJson.error?.message || errMsg;
+                                } catch (_) {
+                                    errMsg = await response.text();
+                                }
+                                const err = new Error(`API 錯誤 (${currentModel}): ${errMsg}`);
+                                err.status = response.status;
+                                err.rawMessage = errMsg;
+                                throw err;
+                            }
+
+                            const data = await response.json();
+                            if (!data.candidates || !data.candidates[0]?.content?.parts?.[0]?.text) {
+                                throw new Error('AI 未回傳有效內容，請稍後再試。');
+                            }
+                            let text = data.candidates[0].content.parts[0].text;
+                            if (isJSON) text = text.replace(/```json/gi, '').replace(/```/g, '').trim();
+                            return text;
+                        } catch (err) {
+                            const msg = err.name === 'AbortError' ? '請求逾時 (35秒)' : (err.rawMessage || err.message || '');
+                            lastError = new Error(err.name === 'AbortError' ? `連線逾時 (${currentModel})` : err.message);
+                            const transient = err.name === 'AbortError' || isTransientOverloadError(err.status, msg);
+                            const isNotFound = (err.status === 404) || msg.toLowerCase().includes('no longer available') || msg.toLowerCase().includes('not found');
+                            if (!transient && !isNotFound) {
+                                throw lastError;
+                            }
+                            if (isNotFound) break; // 該模型不可用時立刻跳到下一個備援模型
+                        }
+                    }
                 }
-                throw new Error(`API 錯誤: ${errMsg}`);
-            }
+                throw lastError || new Error('所有備援模型目前皆處於高負載，請稍後再試。');
+            })();
 
-            const data = await response.json();
-            if (!data.candidates || !data.candidates[0]?.content?.parts?.[0]?.text) {
-                throw new Error('AI 未回傳有效內容，請稍後再試。');
+            inFlightRequests.set(dedupeKey, taskPromise);
+            try {
+                return await taskPromise;
+            } finally {
+                inFlightRequests.delete(dedupeKey);
             }
-            let text = data.candidates[0].content.parts[0].text;
-            if (isJSON) text = text.replace(/```json/gi, '').replace(/```/g, '').trim();
-            return text;
         }
 
         function showOverlay(text) { els.globalOverlayText.innerText = text; els.globalOverlay.classList.remove('hidden'); }
@@ -1450,16 +1534,41 @@ JSON 範例：
                     }
 
                     const text = await extractTextFromFile(file);
-                    const prompt = `
-請從以下文本中萃取出所有的單選題，過濾掉完全重複的題目。
+                    const CHUNK_SIZE = 6000;
+                    const chunks = [];
+                    for (let pos = 0; pos < Math.min(text.length, 30000); pos += CHUNK_SIZE) {
+                        chunks.push(text.slice(pos, pos + CHUNK_SIZE));
+                    }
+                    const questions = [];
+                    const seenStems = new Set();
+
+                    for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
+                        showOverlay(`${langCfg.overlayExtract} (分段 ${cIdx + 1}/${chunks.length})`);
+                        if (cIdx > 0) await sleepMs(1000);
+                        const prompt = `請從以下文本萃取出所有單選題。
 語言格式要求：
 ${langCfg.promptRule}
 
-請嚴格輸出 JSON 格式的 Array（"answer" 為正確選項的 0 起始索引值）：
-文本內容：
-${text.substring(0, 30000)}`;
-                    const jsonStr = await callGemini(prompt, true);
-                    const questions = JSON.parse(jsonStr);
+嚴格輸出 JSON Array（"answer" 為正確選項的 0 起始索引值）：
+${chunks[cIdx]}`;
+                        const jsonStr = await callGemini(
+                            prompt,
+                            true,
+                            { maxOutputTokens: 2048 },
+                            'gemini-3.5-flash-lite',
+                            (statusMsg) => showOverlay(`分段 ${cIdx + 1}/${chunks.length}：${statusMsg}`)
+                        );
+                        const batch = JSON.parse(jsonStr);
+                        if (Array.isArray(batch)) {
+                            batch.forEach(item => {
+                                const key = (item.question || '').trim().slice(0, 40);
+                                if (key && !seenStems.has(key)) {
+                                    seenStems.add(key);
+                                    questions.push(item);
+                                }
+                            });
+                        }
+                    }
                     
                     if (questions.length > 0) {
                         questions.forEach(q => { q.id = crypto.randomUUID(); q.deleted = false; });
@@ -1934,36 +2043,43 @@ ${text.substring(0, 30000)}`;
         async function generateExplanationForQuestion(q, file, index) {
             els.explanationArea.classList.remove('hidden');
             setTimeout(() => els.explanationArea.classList.add('opacity-100'), 50);
+            els.explanationLoader.innerHTML = '<div class="loader w-4 h-4 border-2"></div> 正在撰寫詳細解析...';
             els.explanationLoader.classList.remove('hidden');
             els.explanationText.innerHTML = '';
             els.qaHistory.innerHTML = '';
             updateExplainModelBadge();
 
             try {
-                let ctxStr = file.contextText ? `\n【參考講義】\n${file.contextText.substring(0, 8000)}` : "";
+                // 精簡講義上下文至 1800 字，大幅降低 Token 負載與高流量拒絕機率
+                let ctxStr = file.contextText ? `\n【參考講義】\n${file.contextText.substring(0, 1800)}` : "";
                 let optionsText = q.options.map((opt, i) => `${['A','B','C','D','E'][i]}. ${opt}`).join('\n');
                 const chosenModel = getSelectedExplainModel();
 
-                const prompt = `
-您是一位專業的大學醫學與理科家教。請用**繁體中文**進行詳細解說，所有專有名詞必須標註 \`中文 (English)\`。
+                const prompt = `你是專業醫學與理科家教。請用**繁體中文**詳細解析（專有名詞標註 \`中文 (English)\`），條理清楚、不贅述。
 【題目】${q.question}
 【選項】
 ${optionsText}
-【正確解答】${['A','B','C','D','E'][q.answer]}
-【學生選擇】${['A','B','C','D','E'][index]}
+【正解】${['A','B','C','D','E'][q.answer]}｜【學生選】${['A','B','C','D','E'][index]}
 
-任務要求：
-1. **核心考點與原理**：先點出本題考查的核心觀念、機轉或原理與解題切入點。
-2. **逐選項詳細解析**：務必針對「每一個選項（A、B、C、D、E）」逐一分析，清楚說明正確選項的理由，以及錯誤選項錯在哪裡（例如條件限制、因果倒置、定義混淆等）。
-3. **作答診斷與易錯陷阱**：針對學生所選的答案，指出思考盲點或常見考試陷阱，並提供記憶重點提示。
-4. 輸出包含 Markdown 格式的詳細中文解析。
+請涵蓋：
+1. **核心考點與原理**：本題考查機制與解題切入點。
+2. **逐選項解析**：逐一說明各選項對錯原因與關鍵差異。
+3. **盲點與陷阱**：點出錯選原因與考試記憶重點。
 
-請嚴格輸出 JSON 格式：
+嚴格輸出 JSON：
 {
   "knowledgePoints": ["知識點1", "知識點2"],
-  "explanation": "詳細的 Markdown 解析內容（包含核心考點、各選項分析、盲點與易錯陷阱）..."
+  "explanation": "Markdown 詳細解析..."
 }${ctxStr}`;
-                const jsonStr = await callGemini(prompt, true, { maxOutputTokens: 1600 }, chosenModel);
+                const jsonStr = await callGemini(
+                    prompt,
+                    true,
+                    { maxOutputTokens: 950 },
+                    chosenModel,
+                    (statusMsg) => {
+                        els.explanationLoader.innerHTML = `<div class="loader w-4 h-4 border-2"></div> ${statusMsg}`;
+                    }
+                );
                 const res = JSON.parse(jsonStr);
                 q.knowledgePoints = res.knowledgePoints || [];
                 q.explanation = res.explanation || '';
@@ -2052,7 +2168,7 @@ ${optionsText}
             els.qaSubmitBtn.disabled = true; els.qaSubmitBtn.innerText = '思考中...';
             try {
                 let historyTxt = q.qaHistory.map(m => `${m.role === 'user' ? '學生' : '導師'}: ${m.text}`).join('\n');
-                let ctxStr = file.contextText ? `\n【參考講義】\n${file.contextText.substring(0, 10000)}` : "";
+                let ctxStr = file.contextText ? `\n【參考講義】\n${file.contextText.substring(0, 2000)}` : "";
                 const prompt = `您是一位專業家教。請用**繁體中文**並標註 \`中文 (English)\` 專有名詞回答學生。
 【題目】${q.question}
 【歷史對話】\n${historyTxt}\n${ctxStr}\n請直接輸出您的回答：`;
