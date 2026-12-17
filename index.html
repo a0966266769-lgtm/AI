@@ -1,0 +1,2202 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 互動考題訓練營</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        .glass-panel { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #c084fc; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #a855f7; }
+        .loader { border: 3px solid #f3f3f3; border-top: 3px solid #a855f7; border-radius: 50%; width: 24px; height: 24px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .markdown-body p { margin-bottom: 0.5rem; }
+        .markdown-body strong { color: #4c1d95; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    </style>
+</head>
+<body class="h-screen flex overflow-hidden text-gray-800">
+
+    <!-- 側邊欄 (題庫與資料夾管理) -->
+    <aside class="w-64 bg-white border-r border-gray-200 flex flex-col transition-all duration-300 z-20" id="sidebar">
+        <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-purple-50">
+            <h1 class="text-lg font-bold text-purple-700 flex items-center gap-2">
+                <span>🧠</span> AI 互動題庫
+            </h1>
+        </div>
+        
+        <div class="p-4 border-b border-gray-200 space-y-2.5">
+            <button onclick="switchView('dashboardView')" class="w-full py-2 px-4 bg-purple-100 text-purple-700 rounded-lg font-medium hover:bg-purple-200 transition flex items-center justify-center gap-2">
+                🏠 學習總覽與複習
+            </button>
+
+            <!-- 題目語言選擇器 -->
+            <div class="bg-gray-50 p-2 rounded-lg border border-gray-200">
+                <label for="quizLangSelect" class="block text-[11px] font-bold text-gray-600 mb-1 flex items-center gap-1">
+                    🌐 出題與萃題語言
+                </label>
+                <select id="quizLangSelect" onchange="saveQuizLanguage()" class="w-full px-2 py-1.5 text-xs font-medium bg-white border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-purple-500 text-gray-700">
+                    <option value="bilingual">中文英文對照</option>
+                    <option value="zh">中文</option>
+                    <option value="en">英文</option>
+                </select>
+            </div>
+
+            <!-- 解析模型選擇器 -->
+            <div class="bg-indigo-50/70 p-2 rounded-lg border border-indigo-200">
+                <label for="explainModelSelect" class="block text-[11px] font-bold text-indigo-800 mb-1 flex items-center gap-1">
+                    🤖 詳細解析模型
+                </label>
+                <select id="explainModelSelect" onchange="saveExplainModel()" class="w-full px-2 py-1.5 text-xs font-medium bg-white border border-indigo-200 rounded focus:outline-none focus:ring-1 focus:ring-indigo-500 text-gray-700">
+                    <option value="gemini-3.5-flash">Gemini 3.5 Flash（推薦·詳細均衡）</option>
+                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite（較快·輕量）</option>
+                    <option value="gemini-3.5-pro">Gemini 3.5 Pro（深度推理）</option>
+                </select>
+            </div>
+
+            <div class="flex gap-2">
+                <label class="flex-1 py-2 px-3 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700 transition cursor-pointer text-center shadow-sm">
+                    ＋ 新題庫
+                    <input type="file" id="fileUpload" class="hidden" accept=".txt,.pdf,.json" multiple>
+                </label>
+                <button onclick="createNewFolder()" class="flex-1 py-2 px-3 bg-gray-100 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-200 transition text-center border border-gray-300">
+                    ＋ 新分類
+                </button>
+            </div>
+
+            <!-- 備份與還原按鈕區 (跨更新／跨裝置永久保存) -->
+            <div class="flex gap-1.5 pt-1">
+                <button type="button" onclick="exportAllBackup()" class="flex-1 py-1.5 px-2 bg-indigo-50 text-indigo-700 rounded-md text-xs font-medium hover:bg-indigo-100 transition border border-indigo-200 text-center" title="下載完整題庫與作答紀錄備份檔">
+                    💾 匯出備份
+                </button>
+                <label class="flex-1 py-1.5 px-2 bg-emerald-50 text-emerald-700 rounded-md text-xs font-medium hover:bg-emerald-100 transition border border-emerald-200 text-center cursor-pointer" title="匯入先前下載的備份檔還原紀錄">
+                    📥 匯入還原
+                    <input type="file" id="backupUpload" class="hidden" accept=".json">
+                </label>
+            </div>
+
+            <!-- 快速貼上 JSON 題庫按鈕 -->
+            <button type="button" onclick="openPasteJsonModal()" class="w-full py-1.5 px-2 bg-purple-50 text-purple-700 rounded-md text-xs font-semibold hover:bg-purple-100 transition border border-purple-200 text-center" title="直接貼上整理好的題目 JSON 陣列建立題庫">
+                📋 匯入 / 貼上 JSON
+            </button>
+
+            <!-- 儲存空間用量顯示 (IndexedDB 大容量引擎) -->
+            <div class="text-[10px] text-gray-500 bg-gray-50 px-2 py-1 rounded border border-gray-100 flex items-center justify-between">
+                <span>🗄️ IndexedDB · Gemini 4 Hydrogen</span>
+                <span id="storageUsageText" class="font-medium text-purple-700">計算中...</span>
+            </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto no-scrollbar p-2" id="fileList">
+            <!-- 檔案與資料夾列表將動態生成於此 -->
+        </div>
+
+        <!-- Gemini API Key 設定區 (僅存於本機瀏覽器 localStorage) -->
+        <div class="p-3 border-t border-gray-200 bg-purple-50/70">
+            <div class="flex items-center justify-between mb-1.5">
+                <label for="geminiApiKeyInput" class="text-xs font-bold text-purple-800 flex items-center gap-1">
+                    🔑 Gemini API Key
+                </label>
+                <span id="apiKeyStatus" class="text-[11px] font-medium text-amber-600">未設定</span>
+            </div>
+            <div class="flex gap-1.5 mb-1.5">
+                <input type="password" id="geminiApiKeyInput" placeholder="貼上 AIzaSy..." class="flex-1 min-w-0 px-2 py-1 text-xs bg-white border border-purple-200 rounded focus:outline-none focus:ring-1 focus:ring-purple-500">
+                <button type="button" id="toggleApiKeyVisBtn" onclick="toggleApiKeyVisibility()" class="px-2 py-1 text-xs bg-white border border-gray-200 rounded text-gray-600 hover:bg-gray-100" title="顯示/隱藏金鑰">👁️</button>
+            </div>
+            <div class="flex gap-1.5">
+                <button type="button" onclick="saveApiKey()" class="flex-1 py-1 bg-purple-600 text-white text-xs rounded hover:bg-purple-700 transition font-medium">儲存金鑰</button>
+                <button type="button" onclick="clearApiKey()" class="px-2 py-1 bg-gray-200 text-gray-700 text-xs rounded hover:bg-gray-300 transition">清除</button>
+            </div>
+            <div class="text-[10px] text-gray-500 mt-1.5 leading-tight flex justify-between items-center">
+                <span>僅存於您的瀏覽器本機</span>
+                <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="text-purple-600 underline hover:text-purple-800">申請 Key</a>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 主內容區 -->
+    <main class="flex-1 flex flex-col h-full bg-gray-50 relative w-full overflow-hidden">
+        
+        <!-- 全局載入遮罩 -->
+        <div id="globalOverlay" class="absolute inset-0 bg-white/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center hidden">
+            <div class="loader mb-4 w-12 h-12 border-4"></div>
+            <div id="globalOverlayText" class="text-lg font-semibold text-purple-700">正在同步您的專屬題庫與進度...</div>
+        </div>
+
+        <!-- 視圖 1：學習總覽與複習 (Dashboard) -->
+        <div id="dashboardView" class="h-full overflow-y-auto p-8 custom-scrollbar">
+            <div class="max-w-4xl mx-auto">
+                <h2 class="text-3xl font-bold text-gray-800 mb-2">👋 歡迎回到特訓營</h2>
+                <p class="text-gray-500 mb-8">持續練習，不斷突破。以下是您的學習數據與弱點分析。</p>
+
+                <!-- 數據卡片 -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <div class="text-sm text-gray-500 mb-1">已完成題庫數</div>
+                        <div class="text-3xl font-bold text-purple-600" id="dashTotalFiles">0</div>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <div class="text-sm text-gray-500 mb-1">累計作答題數</div>
+                        <div class="text-3xl font-bold text-blue-600" id="dashTotalQuestions">0</div>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <div class="text-sm text-gray-500 mb-1">平均答對率</div>
+                        <div class="text-3xl font-bold text-green-600" id="dashAccuracy">0%</div>
+                    </div>
+                </div>
+
+                <!-- 弱點分析與隨機複習 -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-8">
+                    <div class="flex justify-between items-center mb-6">
+                        <h3 class="text-xl font-bold text-gray-800">🎯 AI 弱點雷達與錯題複習</h3>
+                        <button onclick="generateRandomReview()" class="px-5 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-lg font-medium hover:shadow-lg transition transform hover:-translate-y-0.5">
+                            ✨ 隨機抽取 10 題錯題特訓
+                        </button>
+                    </div>
+                    <p class="text-gray-600 text-sm mb-4">系統根據您過去所有答錯的題目，統整出以下您最需要加強的知識點：</p>
+                    <div id="dashWeaknesses" class="flex flex-wrap gap-2">
+                        <span class="px-3 py-1 bg-gray-100 text-gray-500 rounded-full text-sm">尚無足夠的錯題數據</span>
+                    </div>
+                </div>
+                
+                <!-- 精選標記區塊 -->
+                <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-8 mt-6">
+                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+                        <h3 class="text-xl font-bold text-gray-800">⭐ 我的標記題庫</h3>
+                        <div class="flex items-center gap-2">
+                            <select id="dashMarkedFolderSelect" onchange="renderDashboard()" class="px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 bg-gray-50 text-gray-700">
+                                <option value="all">📁 全部資料夾 (包含未分類)</option>
+                            </select>
+                            <button onclick="generateMarkedReview()" class="px-5 py-2 bg-gradient-to-r from-yellow-400 to-orange-500 text-white rounded-lg font-medium hover:shadow-lg transition transform hover:-translate-y-0.5 whitespace-nowrap">
+                                ✨ 複習標記題目
+                            </button>
+                        </div>
+                    </div>
+                    <p class="text-gray-600 text-sm mb-4">目前所選分類中的標記題目共有：</p>
+                    <div class="text-3xl font-bold text-yellow-500" id="dashTotalMarked">0</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 視圖 2：題庫管理中心 (Question Manager) -->
+        <div id="questionManagerView" class="hidden h-full overflow-y-auto p-8 custom-scrollbar">
+            <div class="max-w-4xl mx-auto bg-white rounded-xl shadow-sm border border-gray-100 p-8 min-h-full">
+                <div class="flex justify-between items-start mb-6 border-b pb-4">
+                    <div>
+                        <h2 class="text-2xl font-bold text-gray-800" id="qmTitle">管理題庫</h2>
+                        <p class="text-gray-500 text-sm mt-1">隱藏不需要的題目，或將其回復。刪除的題目將不會出現在測驗中。</p>
+                    </div>
+                    <div class="flex gap-3">
+                        <button onclick="deleteCurrentFile()" class="px-4 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition font-medium border border-red-100">
+                            🗑️ 刪除整份題庫
+                        </button>
+                        <button onclick="switchToCurrentQuiz()" class="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition font-medium">
+                            返回測驗 ➔
+                        </button>
+                    </div>
+                </div>
+                <div id="qmQuestionsList" class="space-y-3">
+                    <!-- 題目管理列表 -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 視圖 3：測驗畫面 (Quiz) -->
+        <div id="quizView" class="hidden flex-col h-full relative">
+            <header class="bg-white border-b border-gray-200 px-6 py-4 flex justify-between items-center shadow-sm z-10">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-800" id="quizTitle">載入中...</h2>
+                    <div class="text-sm text-gray-500 mt-1 flex flex-wrap items-center gap-3">
+                        <span id="quizProgressText">進度：0 / 0</span>
+                        
+                        <label class="cursor-pointer text-purple-600 hover:text-purple-800 font-medium flex items-center gap-1 bg-purple-50 px-2 py-1 rounded">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"></path></svg>
+                            載入輔助講義
+                            <input type="file" id="contextUpload" class="hidden" accept=".txt,.pdf" multiple>
+                        </label>
+
+                        <!-- 單題顯示語言即時切換器 (中英對照 / 僅中文 / 僅英文) -->
+                        <div class="inline-flex items-center bg-gray-100 p-0.5 rounded-lg border border-gray-200 text-xs" id="quizDisplayLangSwitcher">
+                            <button type="button" data-mode="bilingual" onclick="setQuestionDisplayMode('bilingual')" class="px-2.5 py-1 rounded-md font-semibold transition bg-purple-600 text-white shadow-sm">中英對照</button>
+                            <button type="button" data-mode="zh" onclick="setQuestionDisplayMode('zh')" class="px-2.5 py-1 rounded-md font-semibold transition text-gray-600 hover:text-gray-900">僅中文</button>
+                            <button type="button" data-mode="en" onclick="setQuestionDisplayMode('en')" class="px-2.5 py-1 rounded-md font-semibold transition text-gray-600 hover:text-gray-900">僅英文</button>
+                        </div>
+                        <span id="onDemandTranslateStatus" class="hidden text-xs text-purple-600 font-medium flex items-center gap-1">
+                            <span class="loader w-3 h-3 border-2"></span> 正在生成雙語對照...
+                        </span>
+                    </div>
+                    <div id="contextFilesList" class="flex flex-wrap gap-2 mt-2 hidden"></div>
+                </div>
+                <div class="w-1/3 bg-gray-200 rounded-full h-2.5">
+                    <div class="bg-purple-600 h-2.5 rounded-full transition-all duration-300" id="quizProgressBar" style="width: 0%"></div>
+                </div>
+            </header>
+
+            <div class="flex-1 overflow-y-auto p-6 md:p-10 custom-scrollbar" id="quizContentArea">
+                <div class="max-w-3xl mx-auto">
+                    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 mb-6">
+                        <div class="flex items-start justify-between gap-4 mb-6">
+                            <div class="flex items-start gap-4">
+                                <div class="w-10 h-10 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center font-bold text-xl flex-shrink-0">Q</div>
+                                <h3 class="text-lg md:text-xl font-semibold text-gray-800 leading-relaxed pt-1 whitespace-pre-line" id="quizQuestionText">
+                                    題目載入中...
+                                </h3>
+                            </div>
+                            <button id="toggleMarkBtn" class="p-2 text-gray-400 hover:text-yellow-500 transition rounded-full hover:bg-yellow-50 focus:outline-none flex-shrink-0" title="標記/取消標記此題">
+                                <svg class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"></path></svg>
+                            </button>
+                        </div>
+                        
+                        <div class="space-y-3 pl-14" id="quizOptionsArea">
+                            <!-- 選項將動態生成於此 -->
+                        </div>
+                    </div>
+
+                    <div id="explanationArea" class="hidden opacity-0 transition-opacity duration-500 mb-20">
+                        <div class="bg-indigo-50 rounded-2xl border border-indigo-100 p-6 shadow-sm">
+                            <div class="flex items-center gap-2 mb-4 flex-wrap">
+                                <span class="text-2xl">👨‍🏫</span>
+                                <h4 class="font-bold text-indigo-800 text-lg">AI 導師詳細解析 <span id="explainModelBadge" class="text-xs font-medium text-purple-700 bg-purple-100 px-2 py-0.5 rounded-full ml-1">Gemini 3.5 Flash</span></h4>
+                                <button type="button" onclick="retryCurrentExplanation()" class="ml-auto text-xs px-2.5 py-1 bg-white border border-indigo-200 text-indigo-700 rounded-lg hover:bg-indigo-100 transition font-medium" title="重新生成本題解析">↻ 重新解析</button>
+                                <div id="explanationLoader" class="hidden text-sm text-indigo-600 flex items-center gap-2">
+                                    <div class="loader w-4 h-4 border-2"></div> 正在撰寫詳細解析...
+                                </div>
+                            </div>
+                            
+                            <div id="explanationText" class="markdown-body text-gray-700 leading-relaxed text-sm md:text-base">
+                                <!-- AI 詳解內容 -->
+                            </div>
+
+                            <div class="mt-6 pt-6 border-t border-indigo-200">
+                                <h5 class="text-sm font-bold text-indigo-700 mb-3">💬 對這題還有疑問嗎？</h5>
+                                <div id="qaHistory" class="space-y-4 mb-4 max-h-64 overflow-y-auto custom-scrollbar pr-2">
+                                    <!-- 歷史對話 -->
+                                </div>
+                                <div class="flex gap-2 relative">
+                                    <input type="text" id="qaInput" placeholder="例如：為什麼 B 選項不能選？講義裡不是有寫..." class="flex-1 px-4 py-2 border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm">
+                                    <button id="qaSubmitBtn" class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition text-sm font-medium">發問</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <footer class="bg-white border-t border-gray-200 p-4 flex justify-between items-center shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] z-10">
+                <button id="prevBtn" class="px-6 py-2.5 text-gray-600 bg-gray-100 rounded-lg font-medium hover:bg-gray-200 transition hidden">
+                    上一題
+                </button>
+                <div class="flex-1"></div>
+                <button id="nextBtn" class="px-8 py-2.5 bg-purple-600 text-white rounded-lg font-medium hover:bg-purple-700 transition shadow-md disabled:opacity-50 disabled:cursor-not-allowed">
+                    下一題
+                </button>
+            </footer>
+        </div>
+
+        <!-- 視圖 4：錯題與結算 (Summary) -->
+        <div id="summaryView" class="hidden h-full overflow-y-auto p-8 custom-scrollbar relative">
+            <div class="max-w-4xl mx-auto">
+                <div class="text-center mb-10">
+                    <h2 class="text-4xl font-bold text-gray-800 mb-4">🎉 本卷作答結束</h2>
+                    <div class="inline-block bg-white px-8 py-4 rounded-2xl shadow-sm border border-gray-100">
+                        <div class="text-gray-500 text-sm mb-1">本次答對率</div>
+                        <div class="text-5xl font-bold text-purple-600" id="summaryScore">0%</div>
+                        <div class="text-gray-400 mt-2 text-sm" id="summaryDetails">答對 0 / 0 題</div>
+                    </div>
+                </div>
+
+                <!-- AI 客製化出題面板 -->
+                <div class="bg-gradient-to-br from-indigo-50 to-purple-50 rounded-2xl p-8 mb-10 border border-indigo-100 shadow-sm">
+                    <h3 class="text-xl font-bold text-indigo-900 mb-2 flex items-center gap-2">
+                        <span>🚀</span> AI 客製化延伸特訓
+                    </h3>
+                    <p class="text-indigo-700/80 text-sm mb-6">根據您剛才的測驗，AI 萃取了以下知識點。請勾選您想加強的觀念，為您量身打造新題庫！</p>
+                    
+                    <div class="space-y-5">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-indigo-900 mb-2">1. 選擇特訓題數：</label>
+                                <select id="customQuizCount" class="w-full px-4 py-2 border border-indigo-200 rounded-lg bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+                                    <option value="3">3 題 (小試身手)</option>
+                                    <option value="5" selected>5 題 (標準特訓)</option>
+                                    <option value="10">10 題 (深度強化)</option>
+                                    <option value="15">15 題 (極限挑戰)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-indigo-900 mb-2">2. 選擇特訓題目語言：</label>
+                                <select id="customQuizLangSelect" onchange="syncQuizLanguage(this.value)" class="w-full px-4 py-2 border border-indigo-200 rounded-lg bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+                                    <option value="bilingual">中文英文對照</option>
+                                    <option value="zh">中文</option>
+                                    <option value="en">英文</option>
+                                </select>
+                            </div>
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-semibold text-indigo-900 mb-2">3. 選擇偏好知識點 (可複選)：</label>
+                            <div id="kpCheckboxContainer" class="flex flex-wrap gap-3">
+                                <!-- Checkbox 會從 JS 動態生成這裡 -->
+                            </div>
+                            <div class="mt-4 flex gap-2 max-w-md">
+                                <input type="text" id="customKpInput" placeholder="想自訂其他觀念？直接輸入..." class="flex-1 px-3 py-1.5 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                                <button id="addCustomKpBtn" class="px-4 py-1.5 bg-indigo-200 text-indigo-800 text-sm font-medium rounded-lg hover:bg-indigo-300 transition">添加</button>
+                            </div>
+                        </div>
+
+                        <button id="generateCustomBtn" class="mt-4 px-6 py-3 bg-indigo-600 text-white rounded-lg font-semibold hover:bg-indigo-700 transition shadow-md w-full md:w-auto">
+                            ✨ 開始生成專屬客製化測驗
+                        </button>
+                    </div>
+                </div>
+
+                <div class="flex justify-between items-end mb-6">
+                    <h3 class="text-2xl font-bold text-gray-800">完整作答紀錄與解析</h3>
+                    <button onclick="switchView('dashboardView')" class="text-purple-600 hover:text-purple-800 font-medium">
+                        回首頁 ➔
+                    </button>
+                </div>
+                
+                <div class="space-y-6" id="summaryMistakesList">
+                    <!-- JS 動態生成完整歷史回顧 -->
+                </div>
+            </div>
+        </div>
+    </main>
+
+    
+    <!-- 貼上 JSON 題庫彈窗 (Paste JSON Modal) -->
+    <div id="pasteJsonModal" class="fixed inset-0 z-[105] flex items-center justify-center hidden bg-black/50 backdrop-blur-sm transition-opacity p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden transform transition-all flex flex-col max-h-[90vh]">
+            <div class="px-6 py-4 border-b border-gray-200 flex items-center justify-between bg-purple-50">
+                <div>
+                    <h3 class="text-lg font-bold text-purple-800">📋 匯入 / 貼上 JSON</h3>
+                    <p class="text-xs text-gray-500 mt-0.5">可直接選擇 .json 檔案或貼上單選題 JSON 陣列（免呼叫 AI，秒速匯入）</p>
+                </div>
+                <button type="button" onclick="closePasteJsonModal()" class="text-gray-400 hover:text-gray-700 text-xl font-bold px-2">✕</button>
+            </div>
+
+            <div class="p-6 overflow-y-auto custom-scrollbar space-y-4 flex-1">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                        <label for="pasteJsonTitleInput" class="block text-xs font-bold text-gray-700 mb-1">題庫名稱</label>
+                        <input type="text" id="pasteJsonTitleInput" placeholder="例如：生化學第 5 章考古題" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500">
+                    </div>
+                    <div>
+                        <label for="pasteJsonFolderSelect" class="block text-xs font-bold text-gray-700 mb-1">放入分類資料夾</label>
+                        <select id="pasteJsonFolderSelect" class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-purple-500 text-gray-700">
+                            <option value="">(未分類)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label for="pasteJsonTextarea" class="text-xs font-bold text-gray-700">JSON 題目內容</label>
+                        <div class="flex items-center gap-3">
+                            <label class="text-xs bg-purple-100 text-purple-700 hover:bg-purple-200 px-2.5 py-1 rounded-md font-semibold cursor-pointer transition">
+                                📂 選擇 .json 檔案
+                                <input type="file" id="pasteJsonFilePicker" class="hidden" accept=".json,application/json">
+                            </label>
+                            <button type="button" onclick="fillJsonSample()" class="text-xs text-purple-600 hover:text-purple-800 underline font-medium">填入範例格式</button>
+                        </div>
+                    </div>
+                    <textarea id="pasteJsonTextarea" rows="10" placeholder='[{"question":"題目內容","options":["選項A","選項B","選項C","選項D"],"answer":0}]' class="w-full px-3 py-2 text-xs font-mono border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 bg-gray-50"></textarea>
+                    <div class="text-[11px] text-gray-500 mt-1.5 leading-relaxed">
+                        欄位說明：<code class="bg-gray-100 px-1 rounded">question</code>（題幹字串）、<code class="bg-gray-100 px-1 rounded">options</code>（選項陣列，支援 2～5 個選項）、<code class="bg-gray-100 px-1 rounded">answer</code>（正確選項索引，0 為 A、1 為 B、2 為 C、3 為 D；亦支援直接寫 "A"/"B"/"C"/"D"）。可選填 <code class="bg-gray-100 px-1 rounded">explanation</code> 與 <code class="bg-gray-100 px-1 rounded">knowledgePoints</code>。
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end gap-3">
+                <button type="button" onclick="closePasteJsonModal()" class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg text-sm font-medium hover:bg-gray-300 transition">取消</button>
+                <button type="button" onclick="importPastedJsonQuestions()" class="px-5 py-2 bg-purple-600 text-white rounded-lg text-sm font-semibold hover:bg-purple-700 transition shadow-sm">確認匯入題庫</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 自訂彈窗系統 (Custom Modal) -->
+    <div id="customModal" class="fixed inset-0 z-[100] flex items-center justify-center hidden bg-black/50 backdrop-blur-sm transition-opacity">
+        <div class="bg-white rounded-2xl shadow-xl w-11/12 max-w-md overflow-hidden transform transition-all">
+            <div class="p-6">
+                <h3 id="customModalTitle" class="text-xl font-bold text-gray-800 mb-2">提示</h3>
+                <p id="customModalMessage" class="text-gray-600 text-sm mb-4"></p>
+                <div id="customModalInputContainer" class="hidden mb-4">
+                    <input type="text" id="customModalInput" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500" placeholder="">
+                </div>
+                <div class="flex justify-end gap-3 mt-6">
+                    <button id="customModalCancelBtn" class="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg font-medium hover:bg-gray-200 transition hidden">取消</button>
+                    <button id="customModalConfirmBtn" class="px-4 py-2 bg-purple-600 text-white rounded-lg font-medium hover:bg-purple-700 transition">確定</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 純前端本機穩定版 (IndexedDB + localStorage)，不依賴外部 Firebase 模組避免載入逾時或阻擋
+
+        const appState = {
+            files: [], 
+            folders: [], 
+            currentFileId: null,
+            editingFolderId: null
+        };
+
+        const els = {
+            fileUpload: document.getElementById('fileUpload'),
+            backupUpload: document.getElementById('backupUpload'),
+            fileList: document.getElementById('fileList'),
+            storageUsageText: document.getElementById('storageUsageText'),
+            globalOverlay: document.getElementById('globalOverlay'),
+            globalOverlayText: document.getElementById('globalOverlayText'),
+            dashboardView: document.getElementById('dashboardView'),
+            dashTotalFiles: document.getElementById('dashTotalFiles'),
+            dashTotalQuestions: document.getElementById('dashTotalQuestions'),
+            dashAccuracy: document.getElementById('dashAccuracy'),
+            dashWeaknesses: document.getElementById('dashWeaknesses'),
+            dashTotalMarked: document.getElementById('dashTotalMarked'),
+            dashMarkedFolderSelect: document.getElementById('dashMarkedFolderSelect'),
+            quizView: document.getElementById('quizView'),
+            quizTitle: document.getElementById('quizTitle'),
+            quizProgressText: document.getElementById('quizProgressText'),
+            quizProgressBar: document.getElementById('quizProgressBar'),
+            quizQuestionText: document.getElementById('quizQuestionText'),
+            toggleMarkBtn: document.getElementById('toggleMarkBtn'),
+            quizOptionsArea: document.getElementById('quizOptionsArea'),
+            explanationArea: document.getElementById('explanationArea'),
+            explanationLoader: document.getElementById('explanationLoader'),
+            explanationText: document.getElementById('explanationText'),
+            contextUpload: document.getElementById('contextUpload'),
+            contextFilesList: document.getElementById('contextFilesList'),
+            qaInput: document.getElementById('qaInput'),
+            qaSubmitBtn: document.getElementById('qaSubmitBtn'),
+            qaHistory: document.getElementById('qaHistory'),
+            prevBtn: document.getElementById('prevBtn'),
+            nextBtn: document.getElementById('nextBtn'),
+            summaryView: document.getElementById('summaryView'),
+            summaryScore: document.getElementById('summaryScore'),
+            summaryDetails: document.getElementById('summaryDetails'),
+            summaryMistakesList: document.getElementById('summaryMistakesList'),
+            customQuizCount: document.getElementById('customQuizCount'),
+            customQuizLangSelect: document.getElementById('customQuizLangSelect'),
+            kpCheckboxContainer: document.getElementById('kpCheckboxContainer'),
+            generateCustomBtn: document.getElementById('generateCustomBtn'),
+            customKpInput: document.getElementById('customKpInput'),
+            addCustomKpBtn: document.getElementById('addCustomKpBtn'),
+            questionManagerView: document.getElementById('questionManagerView'),
+            qmTitle: document.getElementById('qmTitle'),
+            qmQuestionsList: document.getElementById('qmQuestionsList'),
+            customModal: document.getElementById('customModal'),
+            customModalTitle: document.getElementById('customModalTitle'),
+            customModalMessage: document.getElementById('customModalMessage'),
+            customModalInputContainer: document.getElementById('customModalInputContainer'),
+            customModalInput: document.getElementById('customModalInput'),
+            customModalCancelBtn: document.getElementById('customModalCancelBtn'),
+            customModalConfirmBtn: document.getElementById('customModalConfirmBtn'),
+            geminiApiKeyInput: document.getElementById('geminiApiKeyInput'),
+            apiKeyStatus: document.getElementById('apiKeyStatus'),
+            quizLangSelect: document.getElementById('quizLangSelect')
+        };
+
+        // ============================================================
+        // IndexedDB 大容量本機儲存引擎 (突破 localStorage 5MB 上限，支援海量題庫與紀錄)
+        // ============================================================
+        const IDB_NAME = 'AI_Quiz_Camp_DB_v1';
+        const IDB_VERSION = 1;
+        const STORE_FILES = 'quiz_files';
+        const STORE_META = 'app_meta';
+        let idbInstance = null;
+
+        function openIDB() {
+            return new Promise((resolve, reject) => {
+                if (idbInstance) return resolve(idbInstance);
+                if (!window.indexedDB) return reject(new Error('瀏覽器不支援 IndexedDB'));
+                const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+                req.onupgradeneeded = (event) => {
+                    const dbConn = event.target.result;
+                    if (!dbConn.objectStoreNames.contains(STORE_FILES)) {
+                        dbConn.createObjectStore(STORE_FILES, { keyPath: 'id' });
+                    }
+                    if (!dbConn.objectStoreNames.contains(STORE_META)) {
+                        dbConn.createObjectStore(STORE_META, { keyPath: 'key' });
+                    }
+                };
+                req.onsuccess = (event) => {
+                    idbInstance = event.target.result;
+                    resolve(idbInstance);
+                };
+                req.onerror = (event) => reject(event.target.error || new Error('開啟 IndexedDB 失敗'));
+            });
+        }
+
+        async function idbGetAllFilesAndFolders() {
+            const dbConn = await openIDB();
+            return new Promise((resolve, reject) => {
+                const tx = dbConn.transaction([STORE_FILES, STORE_META], 'readonly');
+                const filesStore = tx.objectStore(STORE_FILES);
+                const metaStore = tx.objectStore(STORE_META);
+
+                const filesReq = filesStore.getAll();
+                const foldersReq = metaStore.get('folders');
+
+                let files = [];
+                let folders = [];
+
+                filesReq.onsuccess = () => { files = filesReq.result || []; };
+                foldersReq.onsuccess = () => { folders = foldersReq.result ? (foldersReq.result.value || []) : []; };
+
+                tx.oncomplete = () => resolve({ files, folders });
+                tx.onerror = () => reject(tx.error || new Error('讀取 IndexedDB 失敗'));
+            });
+        }
+
+        async function idbSaveFile(fileObj) {
+            const dbConn = await openIDB();
+            return new Promise((resolve, reject) => {
+                const tx = dbConn.transaction(STORE_FILES, 'readwrite');
+                tx.objectStore(STORE_FILES).put(fileObj);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || new Error('儲存單一題庫失敗'));
+            });
+        }
+
+        async function idbSaveAll(files, folders) {
+            const dbConn = await openIDB();
+            return new Promise((resolve, reject) => {
+                const tx = dbConn.transaction([STORE_FILES, STORE_META], 'readwrite');
+                const filesStore = tx.objectStore(STORE_FILES);
+                const metaStore = tx.objectStore(STORE_META);
+
+                filesStore.clear();
+                (files || []).forEach(f => filesStore.put(f));
+                metaStore.put({ key: 'folders', value: folders || [] });
+
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || new Error('寫入 IndexedDB 失敗'));
+            });
+        }
+
+        async function idbDeleteFile(fileId) {
+            const dbConn = await openIDB();
+            return new Promise((resolve, reject) => {
+                const tx = dbConn.transaction(STORE_FILES, 'readwrite');
+                tx.objectStore(STORE_FILES).delete(fileId);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error || new Error('刪除題庫失敗'));
+            });
+        }
+
+        async function updateStorageUsageIndicator() {
+            if (!els.storageUsageText) return;
+            try {
+                const approxBytes = new Blob([JSON.stringify({ files: appState.files, folders: appState.folders })]).size;
+                const mbUsed = (approxBytes / (1024 * 1024)).toFixed(2);
+                if (navigator.storage && navigator.storage.estimate) {
+                    const est = await navigator.storage.estimate();
+                    const quotaMB = est.quota ? Math.round(est.quota / (1024 * 1024)) : null;
+                    els.storageUsageText.innerText = quotaMB
+                        ? `已用 ${mbUsed} MB / 額度 ~${quotaMB.toLocaleString()} MB`
+                        : `已用 ${mbUsed} MB`;
+                } else {
+                    els.storageUsageText.innerText = `已用 ${mbUsed} MB`;
+                }
+            } catch (_) {
+                els.storageUsageText.innerText = '已啟用';
+            }
+        }
+
+        // 語言設定本機管理邏輯
+        const QUIZ_LANG_STORAGE_KEY = 'quiz_language_preference';
+
+        function initQuizLanguageUI() {
+            const savedLang = localStorage.getItem(QUIZ_LANG_STORAGE_KEY) || 'bilingual';
+            if (els.quizLangSelect) els.quizLangSelect.value = savedLang;
+            if (els.customQuizLangSelect) els.customQuizLangSelect.value = savedLang;
+        }
+
+        window.saveQuizLanguage = function() {
+            const lang = els.quizLangSelect.value;
+            localStorage.setItem(QUIZ_LANG_STORAGE_KEY, lang);
+            if (els.customQuizLangSelect) els.customQuizLangSelect.value = lang;
+        };
+
+        window.syncQuizLanguage = function(lang) {
+            localStorage.setItem(QUIZ_LANG_STORAGE_KEY, lang);
+            if (els.quizLangSelect) els.quizLangSelect.value = lang;
+        };
+
+        function getSelectedLanguageConfig() {
+            const lang = (els.quizLangSelect ? els.quizLangSelect.value : localStorage.getItem(QUIZ_LANG_STORAGE_KEY)) || 'bilingual';
+            if (lang === 'zh') {
+                return {
+                    code: 'zh',
+                    label: '中文',
+                    overlayExtract: '正在萃取並整理為繁體中文考題...',
+                    overlayCustom: (count) => `正在為您客製化 ${count} 道繁體中文特訓考題...`,
+                    promptRule: `請將所有題目與選項以**繁體中文**呈現，重要醫學或理科專有名詞可於括號內附註英文原名，例如：糖解作用 (Glycolysis)。
+JSON 範例：
+[
+  { "question": "繁體中文題幹內容...", "options": ["選項 A", "選項 B", "選項 C", "選項 D"], "answer": 0 }
+]`
+                };
+            } else if (lang === 'en') {
+                return {
+                    code: 'en',
+                    label: '英文',
+                    overlayExtract: '正在萃取並翻譯為全英文專業考題...',
+                    overlayCustom: (count) => `正在為您客製化 ${count} 道全英文特訓考題...`,
+                    promptRule: `請將所有題目與選項完全使用**專業醫學/理科英文 (English)** 呈現，不要夾雜中文。
+JSON 範例：
+[
+  { "question": "Question text in English...", "options": ["Option A", "Option B", "Option C", "Option D"], "answer": 0 }
+]`
+                };
+            } else {
+                return {
+                    code: 'bilingual',
+                    label: '中文英文對照',
+                    overlayExtract: '正在萃取並整理為中英對照考題...',
+                    overlayCustom: (count) => `正在為您客製化 ${count} 道中英對照特訓考題...`,
+                    promptRule: `請將所有題目與選項整理為**繁體中文與英文對照（中英雙語並列）**。
+- "question" 欄位請先寫繁體中文題幹，換行（\\n）後再寫對應的專業英文題幹。
+- "options" 陣列的每一個選項請寫成「繁體中文選項 (English Option)」的對照格式。
+JSON 範例：
+[
+  { "question": "下列何者是糖解作用的限速酵素？\\nWhich of the following is the rate-limiting enzyme of glycolysis?", "options": ["己糖激酶 (Hexokinase)", "磷酸果糖激酶-1 (Phosphofructokinase-1)", "丙酮酸激酶 (Pyruvate kinase)", "醛縮酶 (Aldolase)"], "answer": 1 }
+]`
+                };
+            }
+        }
+
+        initQuizLanguageUI();
+
+        const EXPLAIN_MODEL_STORAGE_KEY = 'explain_model_preference';
+
+        function getSelectedExplainModel() {
+            const sel = document.getElementById('explainModelSelect');
+            return (sel ? sel.value : localStorage.getItem(EXPLAIN_MODEL_STORAGE_KEY)) || 'gemini-3.5-flash';
+        }
+
+        function updateExplainModelBadge() {
+            const badge = document.getElementById('explainModelBadge');
+            const sel = document.getElementById('explainModelSelect');
+            if (!badge) return;
+            const currentModel = getSelectedExplainModel();
+            const labelMap = {
+                'gemini-3.5-flash': 'Gemini 3.5 Flash',
+                'gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite',
+                'gemini-3.5-pro': 'Gemini 3.5 Pro'
+            };
+            badge.innerText = labelMap[currentModel] || (sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text.split('（')[0] : currentModel);
+        }
+
+        function initExplainModelUI() {
+            const savedModel = localStorage.getItem(EXPLAIN_MODEL_STORAGE_KEY) || 'gemini-3.5-flash';
+            const sel = document.getElementById('explainModelSelect');
+            if (sel) sel.value = savedModel;
+            updateExplainModelBadge();
+        }
+
+        window.saveExplainModel = function() {
+            const sel = document.getElementById('explainModelSelect');
+            if (!sel) return;
+            localStorage.setItem(EXPLAIN_MODEL_STORAGE_KEY, sel.value);
+            updateExplainModelBadge();
+        };
+
+        initExplainModelUI();
+
+        // API Key 本機管理邏輯
+        const API_KEY_STORAGE_KEY = 'gemini_api_key_local';
+
+        function initApiKeyUI() {
+            const savedKey = localStorage.getItem(API_KEY_STORAGE_KEY) || '';
+            els.geminiApiKeyInput.value = savedKey;
+            updateApiKeyStatus(savedKey);
+        }
+
+        function updateApiKeyStatus(key) {
+            if (key && key.trim().length > 10) {
+                els.apiKeyStatus.innerText = '● 已設定';
+                els.apiKeyStatus.className = 'text-[11px] font-medium text-green-600';
+            } else {
+                els.apiKeyStatus.innerText = '未設定';
+                els.apiKeyStatus.className = 'text-[11px] font-medium text-amber-600';
+            }
+        }
+
+        window.saveApiKey = function() {
+            const key = els.geminiApiKeyInput.value.trim();
+            if (!key) {
+                showModal({ title: '提醒', message: '請先在欄位中輸入您的 Gemini API Key。', type: 'alert' });
+                return;
+            }
+            localStorage.setItem(API_KEY_STORAGE_KEY, key);
+            updateApiKeyStatus(key);
+            showModal({ title: '儲存成功', message: 'API Key 已安全儲存在您目前瀏覽器的本機儲存空間中，現在可以開始上傳題庫或使用 AI 解析了！', type: 'alert' });
+        };
+
+        window.clearApiKey = function() {
+            localStorage.removeItem(API_KEY_STORAGE_KEY);
+            els.geminiApiKeyInput.value = '';
+            updateApiKeyStatus('');
+            showModal({ title: '已清除', message: '已從本機瀏覽器移除您的 Gemini API Key。', type: 'alert' });
+        };
+
+        window.toggleApiKeyVisibility = function() {
+            const input = els.geminiApiKeyInput;
+            input.type = input.type === 'password' ? 'text' : 'password';
+        };
+
+        function getStoredApiKey() {
+            const inputVal = els.geminiApiKeyInput ? els.geminiApiKeyInput.value.trim() : '';
+            if (inputVal) {
+                localStorage.setItem(API_KEY_STORAGE_KEY, inputVal);
+                updateApiKeyStatus(inputVal);
+                return inputVal;
+            }
+            return (localStorage.getItem(API_KEY_STORAGE_KEY) || '').trim();
+        }
+
+        initApiKeyUI();
+
+        // 完整備份匯出與還原 (包含所有題庫、資料夾、作答紀錄、錯題、星號標記、解析與問答歷史)
+        window.exportAllBackup = function() {
+            const payload = {
+                version: '1.1',
+                exportedAt: new Date().toISOString(),
+                folders: appState.folders || [],
+                files: appState.files || []
+            };
+            const jsonStr = JSON.stringify(payload, null, 2);
+            const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const dateStamp = new Date().toISOString().slice(0, 10);
+            a.href = url;
+            a.download = `AI題庫與作答備份_${dateStamp}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        };
+
+        els.backupUpload.addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            showOverlay("正在讀取並合併備份資料...");
+            try {
+                const text = await file.text();
+                const parsed = JSON.parse(text);
+                const incomingFolders = Array.isArray(parsed) ? [] : (parsed.folders || []);
+                const incomingFiles = Array.isArray(parsed) ? parsed : (parsed.files || []);
+
+                if (!Array.isArray(incomingFiles)) {
+                    throw new Error('備份檔案格式不正確。');
+                }
+
+                const existingFolderIds = new Set(appState.folders.map(f => f.id));
+                incomingFolders.forEach(f => {
+                    if (f && f.id && !existingFolderIds.has(f.id)) {
+                        appState.folders.push(f);
+                        existingFolderIds.add(f.id);
+                    }
+                });
+
+                const existingFileIds = new Set(appState.files.map(f => f.id));
+                let addedCount = 0;
+
+                // 若匯入的是單純題目陣列 [{ question, options, answer }, ...]
+                const isDirectQuestionArray = incomingFiles.length > 0
+                    && incomingFiles[0]
+                    && typeof incomingFiles[0].question === 'string'
+                    && Array.isArray(incomingFiles[0].options);
+
+                if (isDirectQuestionArray) {
+                    const directQuestions = parseQuestionsFromJsonText(text);
+                    if (directQuestions && directQuestions.length > 0) {
+                        appState.files.push({
+                            id: crypto.randomUUID(),
+                            name: file.name.replace(/\.json$/i, ''),
+                            questions: directQuestions,
+                            progress: 0,
+                            completed: false,
+                            contextText: "",
+                            folderId: null
+                        });
+                        addedCount = 1;
+                    }
+                } else {
+                    incomingFiles.forEach(item => {
+                        if (item && Array.isArray(item.questions)) {
+                            const fileCopy = JSON.parse(JSON.stringify(item));
+                            if (!fileCopy.id || existingFileIds.has(fileCopy.id)) {
+                                fileCopy.id = crypto.randomUUID();
+                            }
+                            fileCopy.questions.forEach(q => {
+                                if (!q.id) q.id = crypto.randomUUID();
+                            });
+                            appState.files.push(fileCopy);
+                            existingFileIds.add(fileCopy.id);
+                            addedCount++;
+                        }
+                    });
+                }
+
+                await saveData();
+                renderSidebar();
+                renderDashboard();
+                showModal({
+                    title: '還原完成',
+                    message: `已成功匯入 ${addedCount} 份題庫與對應作答紀錄，並保存至 IndexedDB 大容量儲存空間。`,
+                    type: 'alert'
+                });
+            } catch (err) {
+                showModal({ title: '匯入失敗', message: '無法解析備份檔：' + err.message, type: 'alert' });
+            }
+            hideOverlay();
+            els.backupUpload.value = '';
+        });
+
+        async function initStorageAndApp() {
+            showOverlay("正在載入大容量本機題庫與進度...");
+            const safetyTimer = setTimeout(() => {
+                renderSidebar();
+                renderDashboard();
+                switchView('dashboardView');
+                hideOverlay();
+            }, 2500);
+            if (navigator.storage && navigator.storage.persist) {
+                try { await navigator.storage.persist(); } catch (_) {}
+            }
+
+            try {
+                const idbData = await idbGetAllFilesAndFolders();
+                // 若 IndexedDB 尚無資料，檢查舊版 localStorage 是否已有題庫並自動遷移至 IndexedDB
+                if (idbData.files.length === 0 && idbData.folders.length === 0) {
+                    const legacySaved = localStorage.getItem('aiQuizState');
+                    if (legacySaved) {
+                        const parsedLegacy = JSON.parse(legacySaved);
+                        appState.files = parsedLegacy.files || [];
+                        appState.folders = parsedLegacy.folders || [];
+                        if (appState.files.length > 0 || appState.folders.length > 0) {
+                            await idbSaveAll(appState.files, appState.folders);
+                        }
+                    }
+                } else {
+                    appState.files = idbData.files || [];
+                    appState.folders = idbData.folders || [];
+                }
+            } catch (err) {
+                console.warn("IndexedDB 讀取失敗，改用 localStorage:", err);
+                const saved = localStorage.getItem('aiQuizState');
+                if (saved) {
+                    try {
+                        const data = JSON.parse(saved);
+                        appState.files = data.files || [];
+                        appState.folders = data.folders || [];
+                    } catch (e) { console.error(e); }
+                }
+            }
+
+            appState.files.forEach(f => {
+                if (f.questions) {
+                    f.questions.forEach(q => { if (!q.id) q.id = crypto.randomUUID(); });
+                }
+            });
+
+            await updateStorageUsageIndicator();
+            renderSidebar();
+            renderDashboard();
+            switchView('dashboardView');
+
+            hideOverlay();
+        }
+
+        
+
+        async function saveData(targetFileId = null) {
+            try {
+                if (targetFileId) {
+                    const f = appState.files.find(x => x.id === targetFileId);
+                    if (f) await idbSaveFile(f);
+                    const dbConn = await openIDB();
+                    await new Promise((resolve, reject) => {
+                        const tx = dbConn.transaction(STORE_META, 'readwrite');
+                        tx.objectStore(STORE_META).put({ key: 'folders', value: appState.folders || [] });
+                        tx.oncomplete = () => resolve();
+                        tx.onerror = () => reject(tx.error);
+                    });
+                } else {
+                    await idbSaveAll(appState.files, appState.folders);
+                }
+            } catch (e) {
+                console.warn("IndexedDB 寫入失敗，嘗試 localStorage 備援:", e);
+                try {
+                    localStorage.setItem('aiQuizState', JSON.stringify({ files: appState.files, folders: appState.folders }));
+                } catch (lsErr) {
+                    showModal({
+                        title: '儲存空間不足',
+                        message: '瀏覽器本機儲存空間已達上限，建議點擊側邊欄「💾 匯出備份」保存紀錄，或刪除部分舊題庫。',
+                        type: 'alert'
+                    });
+                }
+            }
+
+            await updateStorageUsageIndicator();
+            
+
+        }
+
+        
+
+        initStorageAndApp();
+
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
+        async function extractTextFromFile(file) {
+            if (file.type === 'application/pdf' || file.name.endsWith('.pdf')) {
+                const arrayBuffer = await file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                let text = '';
+                for (let i = 1; i <= pdf.numPages; i++) {
+                    const page = await pdf.getPage(i);
+                    const content = await page.getTextContent();
+                    text += content.items.map(item => item.str).join(' ') + '\n';
+                }
+                return text;
+            } else {
+                return await file.text();
+            }
+        }
+
+        async function callGemini(prompt, isJSON = false, extraGenConfig = {}, modelOverride = null) {
+            const apiKey = getStoredApiKey();
+            if (!apiKey) {
+                throw new Error('尚未設定 Gemini API Key！請先在左側邊欄底部貼上您的 API Key 並點擊「儲存金鑰」。');
+            }
+
+            const model = modelOverride || 'gemini-3.5-flash-lite';
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+            const body = {
+                contents: [{ role: "user", parts: [{ text: prompt }] }]
+            };
+            const genConfig = { ...extraGenConfig };
+            if (isJSON) genConfig.responseMimeType = "application/json";
+            if (Object.keys(genConfig).length > 0) body.generationConfig = genConfig;
+
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+
+            if (!response.ok) {
+                let errMsg = `HTTP ${response.status}`;
+                try {
+                    const errJson = await response.json();
+                    errMsg = errJson.error?.message || errMsg;
+                } catch (_) {
+                    errMsg = await response.text();
+                }
+                throw new Error(`API 錯誤: ${errMsg}`);
+            }
+
+            const data = await response.json();
+            if (!data.candidates || !data.candidates[0]?.content?.parts?.[0]?.text) {
+                throw new Error('AI 未回傳有效內容，請稍後再試。');
+            }
+            let text = data.candidates[0].content.parts[0].text;
+            if (isJSON) text = text.replace(/```json/gi, '').replace(/```/g, '').trim();
+            return text;
+        }
+
+        function showOverlay(text) { els.globalOverlayText.innerText = text; els.globalOverlay.classList.remove('hidden'); }
+        function hideOverlay() { els.globalOverlay.classList.add('hidden'); }
+        
+        window.switchView = function(viewId) {
+            ['dashboardView', 'quizView', 'summaryView', 'questionManagerView'].forEach(id => {
+                document.getElementById(id).classList.add('hidden');
+                document.getElementById(id).classList.remove('flex');
+            });
+            const target = document.getElementById(viewId);
+            if(target) {
+                target.classList.remove('hidden');
+                if (viewId === 'quizView') target.classList.add('flex');
+            }
+        };
+
+        window.showModal = function({ title, message, type = 'alert', inputValue = '', onConfirm = null }) {
+            els.customModalTitle.innerText = title;
+            els.customModalMessage.innerText = message || '';
+            
+            if (type === 'prompt') {
+                els.customModalInputContainer.classList.remove('hidden');
+                els.customModalInput.value = inputValue;
+                els.customModalCancelBtn.classList.remove('hidden');
+            } else if (type === 'confirm') {
+                els.customModalInputContainer.classList.add('hidden');
+                els.customModalCancelBtn.classList.remove('hidden');
+            } else {
+                els.customModalInputContainer.classList.add('hidden');
+                els.customModalCancelBtn.classList.add('hidden');
+            }
+
+            els.customModal.classList.remove('hidden');
+            if(type === 'prompt') els.customModalInput.focus();
+
+            const closeAndClean = () => els.customModal.classList.add('hidden');
+            els.customModalCancelBtn.onclick = () => { closeAndClean(); };
+            els.customModalConfirmBtn.onclick = () => {
+                closeAndClean();
+                if (onConfirm) {
+                    if (type === 'prompt') onConfirm(els.customModalInput.value);
+                    else onConfirm();
+                }
+            };
+        };
+
+        function getActiveQuestions(file) {
+            if(!file || !file.questions) return [];
+            return file.questions.filter(q => !q.deleted);
+        }
+
+        window.createNewFolder = function() {
+            showModal({
+                title: "新增分類",
+                message: "請輸入新分類資料夾名稱：",
+                type: 'prompt',
+                inputValue: "新資料夾",
+                onConfirm: (name) => {
+                    if(name && name.trim()) {
+                        appState.folders.push({ id: crypto.randomUUID(), name: name.trim(), isExpanded: true });
+                        saveData();
+                        renderSidebar();
+                    }
+                }
+            });
+        }
+
+        window.toggleFolder = function(folderId) {
+            const folder = appState.folders.find(f => f.id === folderId);
+            if(folder) {
+                folder.isExpanded = !(folder.isExpanded !== false);
+                saveData();
+                renderSidebar();
+            }
+        }
+
+        window.editFolderName = function(folderId) {
+            appState.editingFolderId = folderId;
+            renderSidebar();
+        }
+
+        window.saveFolderName = function(folderId) {
+            const input = document.getElementById(`folderNameInput_${folderId}`);
+            if(input && input.value.trim()) {
+                const folder = appState.folders.find(f => f.id === folderId);
+                if(folder) folder.name = input.value.trim();
+            }
+            appState.editingFolderId = null;
+            saveData();
+            renderSidebar();
+        }
+
+        window.cancelEditFolder = function() {
+            appState.editingFolderId = null;
+            renderSidebar();
+        }
+
+        window.editFileName = function(fileId) {
+            const file = appState.files.find(f => f.id === fileId);
+            if(!file) return;
+
+            const folderOptions = appState.folders.map(f => 
+                `<option value="${f.id}" ${file.folderId === f.id ? 'selected' : ''}>📁 ${f.name}</option>`
+            ).join('');
+
+            const itemDiv = document.getElementById(`file_item_${fileId}`);
+            itemDiv.innerHTML = `
+                <div class="flex flex-col gap-2 w-full pr-2 pb-2">
+                    <input type="text" id="editName_${fileId}" value="${file.name}" class="w-full px-2 py-1 text-sm border rounded focus:outline-none focus:ring-1 focus:ring-purple-500">
+                    <select id="editFolder_${fileId}" class="w-full px-2 py-1 text-sm border rounded bg-white text-gray-700">
+                        <option value="">(無分類)</option>
+                        ${folderOptions}
+                    </select>
+                    <div class="flex gap-2 mt-1">
+                        <button onclick="saveFileName('${fileId}')" class="flex-1 py-1 bg-purple-600 text-white text-xs rounded hover:bg-purple-700">儲存</button>
+                        <button onclick="renderSidebar()" class="flex-1 py-1 bg-gray-200 text-gray-700 text-xs rounded hover:bg-gray-300">取消</button>
+                    </div>
+                </div>
+            `;
+            itemDiv.className = "mt-1 pl-6 py-2 pr-2 rounded bg-purple-50 border border-purple-100 flex items-center shadow-inner";
+        }
+
+        window.saveFileName = function(fileId) {
+            const file = appState.files.find(f => f.id === fileId);
+            const newName = document.getElementById(`editName_${fileId}`).value.trim();
+            const newFolderId = document.getElementById(`editFolder_${fileId}`).value;
+            if(newName) file.name = newName;
+            file.folderId = newFolderId === "" ? null : newFolderId;
+            saveData(fileId);
+            renderSidebar();
+        }
+
+        window.openQuestionManager = function(fileId) {
+            appState.currentFileId = fileId;
+            switchView('questionManagerView');
+            renderQuestionManager();
+        }
+
+        function renderQuestionManager() {
+            const file = appState.files.find(f => f.id === appState.currentFileId);
+            if(!file) return;
+            els.qmTitle.innerText = `管理題庫：${file.name}`;
+            els.qmQuestionsList.innerHTML = '';
+            if(!file.questions || file.questions.length === 0) {
+                els.qmQuestionsList.innerHTML = '<div class="text-gray-500 text-center py-10">此題庫目前沒有題目。</div>';
+                return;
+            }
+            file.questions.forEach((q, index) => {
+                const isDeleted = q.deleted;
+                const div = document.createElement('div');
+                div.className = `p-4 border rounded-xl flex justify-between items-start transition-all ${isDeleted ? 'bg-gray-50 border-gray-200 opacity-60' : 'bg-white border-gray-200 shadow-sm hover:shadow-md'}`;
+                let optionsPreview = q.options ? q.options.map((opt, i) => `${['A','B','C','D'][i] || '*'}. ${opt}`).join(' | ') : '';
+                if(optionsPreview.length > 80) optionsPreview = optionsPreview.substring(0, 80) + '...';
+                div.innerHTML = `
+                    <div class="flex-1 mr-6 overflow-hidden">
+                        <div class="font-bold text-gray-700 mb-1 flex items-center gap-2">
+                            <span>第 ${index + 1} 題</span>
+                            ${isDeleted ? '<span class="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full font-medium">已隱藏</span>' : '<span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">測驗中</span>'}
+                        </div>
+                        <div class="text-sm text-gray-800 line-clamp-2 font-medium mb-1 whitespace-pre-line">${q.question}</div>
+                        <div class="text-xs text-gray-500 truncate">${optionsPreview}</div>
+                    </div>
+                    <div class="flex-shrink-0 pt-2">
+                        ${isDeleted
+                            ? `<button onclick="toggleQuestionStatus('${file.id}', '${q.id}', false)" class="px-4 py-1.5 bg-gray-200 text-gray-800 rounded-lg hover:bg-gray-300 transition text-sm font-medium flex items-center gap-1">回復</button>`
+                            : `<button onclick="toggleQuestionStatus('${file.id}', '${q.id}', true)" class="px-4 py-1.5 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition text-sm font-medium border border-red-100 flex items-center gap-1">刪除</button>`
+                        }
+                    </div>
+                `;
+                els.qmQuestionsList.appendChild(div);
+            });
+        }
+
+        window.toggleQuestionStatus = function(fileId, questionId, setDeleted) {
+            const file = appState.files.find(f => f.id === fileId);
+            if(!file) return;
+            const q = file.questions.find(q => q.id === questionId);
+            if(q) {
+                q.deleted = setDeleted;
+                file.progress = 0; 
+                file.completed = false;
+                saveData(fileId);
+                renderQuestionManager();
+                renderSidebar();
+            }
+        }
+
+        window.deleteCurrentFile = function() {
+            if(!appState.currentFileId) return;
+            showModal({
+                title: "刪除題庫",
+                message: "確定要徹底刪除這份題庫嗎？這將會清除其作答紀錄且無法復原。",
+                type: 'confirm',
+                onConfirm: async () => {
+                    const idToDelete = appState.currentFileId;
+                    appState.files = appState.files.filter(f => f.id !== idToDelete);
+                    appState.currentFileId = null;
+                    
+                    try { await idbDeleteFile(idToDelete); } catch (_) {}
+                    await updateStorageUsageIndicator();
+                    
+                    renderSidebar();
+                    renderDashboard();
+                    switchView('dashboardView');
+                }
+            });
+        }
+
+        window.switchToCurrentQuiz = function() {
+            if(!appState.currentFileId) return;
+            startQuiz(appState.currentFileId);
+        }
+
+        function renderSidebar() {
+            els.fileList.innerHTML = '';
+            
+            appState.folders.forEach(folder => {
+                const folderDiv = document.createElement('div');
+                folderDiv.className = 'mb-2';
+                let isExpanded = folder.isExpanded !== false;
+                let folderHeaderHtml = '';
+                
+                if(appState.editingFolderId === folder.id) {
+                    folderHeaderHtml = `
+                        <div class="flex items-center gap-2 w-full p-1 bg-white border rounded shadow-sm">
+                            <input type="text" id="folderNameInput_${folder.id}" value="${folder.name}" class="flex-1 text-sm px-2 py-1 outline-none">
+                            <button onclick="saveFolderName('${folder.id}')" class="text-purple-600 hover:text-purple-800 px-2">✓</button>
+                            <button onclick="cancelEditFolder()" class="text-gray-400 hover:text-gray-600 px-2">✕</button>
+                        </div>
+                    `;
+                } else {
+                    folderHeaderHtml = `
+                        <div class="font-bold text-gray-600 text-sm flex items-center justify-between group px-2 py-1 cursor-pointer hover:bg-gray-100 rounded transition" onclick="toggleFolder('${folder.id}')">
+                            <span class="flex items-center gap-1">
+                                <span class="text-xs text-gray-400 w-3 text-center">${isExpanded ? '▼' : '▶'}</span>
+                                📁 ${folder.name}
+                            </span>
+                            <button onclick="event.stopPropagation(); editFolderName('${folder.id}')" class="opacity-0 group-hover:opacity-100 p-1 text-gray-400 hover:text-blue-500 rounded transition-opacity" title="重新命名">✏️</button>
+                        </div>
+                    `;
+                }
+
+                folderDiv.innerHTML = folderHeaderHtml;
+                els.fileList.appendChild(folderDiv);
+
+                if (isExpanded) {
+                    const filesInFolder = appState.files.filter(f => f.folderId === folder.id);
+                    filesInFolder.forEach(file => renderSidebarFileItem(file, folderDiv));
+                }
+            });
+
+            const unclassifiedFiles = appState.files.filter(f => !f.folderId);
+            if(unclassifiedFiles.length > 0 && appState.folders.length > 0) {
+                const divider = document.createElement('div');
+                divider.className = 'text-xs text-gray-400 font-bold mt-4 mb-2 px-2';
+                divider.innerText = '未分類題庫';
+                els.fileList.appendChild(divider);
+            }
+            unclassifiedFiles.forEach(file => renderSidebarFileItem(file, els.fileList));
+        }
+
+        function renderSidebarFileItem(file, container) {
+            const activeQuestions = getActiveQuestions(file);
+            const total = activeQuestions.length;
+            const item = document.createElement('div');
+            item.id = `file_item_${file.id}`;
+            const isActive = appState.currentFileId === file.id;
+            item.className = `mt-1 pl-6 py-2 pr-2 rounded cursor-pointer text-sm font-medium transition flex items-center justify-between group ${isActive ? 'bg-purple-100 text-purple-700' : 'text-gray-600 hover:bg-gray-100'}`;
+            
+            let statusIcon = '📝';
+            if (file.completed) statusIcon = '✅';
+            else if (file.progress > 0) statusIcon = '⏳';
+            
+            item.innerHTML = `
+                <div class="flex items-center gap-2 truncate flex-1" onclick="startQuiz('${file.id}')">
+                    <span>${statusIcon}</span>
+                    <span class="truncate">${file.name}</span>
+                    <span class="text-xs text-gray-400 font-normal">(${file.progress}/${total})</span>
+                </div>
+                <div class="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity ml-2 flex-shrink-0">
+                    <button onclick="event.stopPropagation(); editFileName('${file.id}')" class="p-1 text-gray-400 hover:text-blue-500 rounded" title="重新命名與分類">✏️</button>
+                    <button onclick="event.stopPropagation(); openQuestionManager('${file.id}')" class="p-1 text-gray-400 hover:text-purple-500 rounded" title="管理/刪除題目">⚙️</button>
+                </div>
+            `;
+            container.appendChild(item);
+        }
+
+        window.renderDashboard = function() {
+            let totalFiles = 0;
+            let totalQ = 0;
+            let correctQ = 0;
+            let totalMarked = 0;
+            let weaknessMap = {};
+
+            const currentSelectedFolder = els.dashMarkedFolderSelect.value || 'all';
+            els.dashMarkedFolderSelect.innerHTML = `<option value="all">📁 全部資料夾 (包含未分類)</option>`;
+            appState.folders.forEach(f => {
+                els.dashMarkedFolderSelect.innerHTML += `<option value="${f.id}" ${currentSelectedFolder === f.id ? 'selected' : ''}>📁 ${f.name}</option>`;
+            });
+            els.dashMarkedFolderSelect.innerHTML += `<option value="uncategorized" ${currentSelectedFolder === 'uncategorized' ? 'selected' : ''}>📁 未分類題庫</option>`;
+
+            appState.files.forEach(file => {
+                const activeQuestions = getActiveQuestions(file);
+                if (file.completed) totalFiles++;
+                
+                let matchesFolder = false;
+                if (currentSelectedFolder === 'all') matchesFolder = true;
+                else if (currentSelectedFolder === 'uncategorized' && !file.folderId) matchesFolder = true;
+                else if (file.folderId === currentSelectedFolder) matchesFolder = true;
+
+                activeQuestions.forEach(q => {
+                    if (q.isMarked && matchesFolder) totalMarked++;
+                    
+                    if (q.userAnswer !== undefined && q.userAnswer !== null) {
+                        totalQ++;
+                        if (q.isCorrect) correctQ++;
+                        else {
+                            if(q.knowledgePoints) {
+                                q.knowledgePoints.forEach(kp => { weaknessMap[kp] = (weaknessMap[kp] || 0) + 1; });
+                            }
+                        }
+                    }
+                });
+            });
+
+            els.dashTotalFiles.innerText = totalFiles;
+            els.dashTotalQuestions.innerText = totalQ;
+            els.dashAccuracy.innerText = totalQ > 0 ? Math.round((correctQ / totalQ) * 100) + '%' : '0%';
+            els.dashTotalMarked.innerText = `${totalMarked} 題`;
+
+            els.dashWeaknesses.innerHTML = '';
+            const sortedWeaknesses = Object.entries(weaknessMap).sort((a,b) => b[1] - a[1]).slice(0, 10);
+            
+            if (sortedWeaknesses.length === 0) {
+                els.dashWeaknesses.innerHTML = '<span class="text-gray-500 text-sm">尚無足夠的錯題數據。多做點題目吧！</span>';
+            } else {
+                sortedWeaknesses.forEach(([kp, count]) => {
+                    els.dashWeaknesses.innerHTML += `<span class="px-3 py-1 bg-red-50 text-red-600 border border-red-100 rounded-full text-sm font-medium">🔥 ${kp} (錯 ${count} 次)</span>`;
+                });
+            }
+        }
+
+        window.generateRandomReview = function() {
+            let allMistakes = [];
+            appState.files.forEach(file => {
+                getActiveQuestions(file).forEach(q => {
+                    if (q.userAnswer !== undefined && !q.isCorrect) allMistakes.push(JSON.parse(JSON.stringify(q)));
+                });
+            });
+            if (allMistakes.length === 0) {
+                showModal({ title: "太棒了！", message: "您目前沒有任何錯題紀錄。", type: 'alert' });
+                return;
+            }
+            allMistakes.sort(() => 0.5 - Math.random());
+            const selected = allMistakes.slice(0, 10);
+            selected.forEach(q => {
+                q.id = crypto.randomUUID(); q.userAnswer = null; q.isCorrect = null; q.explanation = null; q.qaHistory = []; q.deleted = false;
+            });
+            const newFileId = crypto.randomUUID();
+            appState.files.push({
+                id: newFileId, name: `錯題特訓 (${new Date().toLocaleDateString()})`, questions: selected, progress: 0, completed: false, contextText: "", folderId: null
+            });
+            saveData(newFileId);
+            startQuiz(newFileId);
+        }
+        
+        window.generateMarkedReview = function() {
+            const selectedFolder = els.dashMarkedFolderSelect.value;
+            let allMarked = [];
+            appState.files.forEach(file => {
+                let matchesFolder = false;
+                if (selectedFolder === 'all') matchesFolder = true;
+                else if (selectedFolder === 'uncategorized' && !file.folderId) matchesFolder = true;
+                else if (file.folderId === selectedFolder) matchesFolder = true;
+                if (matchesFolder) {
+                    getActiveQuestions(file).forEach(q => {
+                        if (q.isMarked) allMarked.push(JSON.parse(JSON.stringify(q)));
+                    });
+                }
+            });
+
+            if (allMarked.length === 0) {
+                showModal({ title: "尚無標記", message: "您選擇的分類中沒有任何打星號收藏的題目。", type: 'alert' });
+                return;
+            }
+            const selected = allMarked.slice();
+            selected.sort(() => 0.5 - Math.random());
+            selected.forEach(q => {
+                q.id = crypto.randomUUID(); q.userAnswer = null; q.isCorrect = null; q.explanation = null; q.qaHistory = []; q.deleted = false;
+            });
+
+            let folderName = "全部";
+            if(selectedFolder === 'uncategorized') folderName = "未分類";
+            else if(selectedFolder !== 'all') {
+                const f = appState.folders.find(x => x.id === selectedFolder);
+                if(f) folderName = f.name;
+            }
+            const newFileId = crypto.randomUUID();
+            appState.files.push({
+                id: newFileId, name: `⭐ 標記特訓 - ${folderName}`, questions: selected, progress: 0, completed: false, contextText: "", folderId: null
+            });
+            saveData(newFileId);
+            startQuiz(newFileId);
+        }
+
+        els.fileUpload.addEventListener('change', async (e) => {
+            const files = e.target.files;
+            if (files.length === 0) return;
+            const langCfg = getSelectedLanguageConfig();
+            showOverlay(langCfg.overlayExtract);
+            
+            try {
+                for (const file of files) {
+                    if (file.name.toLowerCase().endsWith('.json')) {
+                        const rawJsonText = await file.text();
+                        const parsedQuestions = parseQuestionsFromJsonText(rawJsonText);
+                        if (!parsedQuestions || parsedQuestions.length === 0) {
+                            throw new Error(`檔案「${file.name}」內找不到有效的題目陣列。`);
+                        }
+                        const newFileId = crypto.randomUUID();
+                        appState.files.push({
+                            id: newFileId,
+                            name: file.name.replace(/\.json$/i, ''),
+                            questions: parsedQuestions,
+                            progress: 0,
+                            completed: false,
+                            contextText: "",
+                            folderId: null
+                        });
+                        await saveData(newFileId);
+                        continue;
+                    }
+
+                    const text = await extractTextFromFile(file);
+                    const prompt = `
+請從以下文本中萃取出所有的單選題，過濾掉完全重複的題目。
+語言格式要求：
+${langCfg.promptRule}
+
+請嚴格輸出 JSON 格式的 Array（"answer" 為正確選項的 0 起始索引值）：
+文本內容：
+${text.substring(0, 30000)}`;
+                    const jsonStr = await callGemini(prompt, true);
+                    const questions = JSON.parse(jsonStr);
+                    
+                    if (questions.length > 0) {
+                        questions.forEach(q => { q.id = crypto.randomUUID(); q.deleted = false; });
+                        const newFileId = crypto.randomUUID();
+                        appState.files.push({
+                            id: newFileId, name: `${file.name} [${langCfg.label}]`, questions: questions, progress: 0, completed: false, contextText: "", folderId: null
+                        });
+                        await saveData(newFileId);
+                    }
+                }
+                renderSidebar();
+                renderDashboard();
+                if(appState.files.length > 0) startQuiz(appState.files[appState.files.length - 1].id);
+            } catch (err) {
+                showModal({ title: "解析失敗", message: err.message, type: 'alert' });
+            }
+            hideOverlay();
+            els.fileUpload.value = '';
+        });
+
+        els.contextUpload.addEventListener('change', async (e) => {
+            const files = e.target.files;
+            if(files.length === 0 || !appState.currentFileId) return;
+            const currentFile = appState.files.find(f => f.id === appState.currentFileId);
+            els.contextFilesList.classList.remove('hidden');
+            
+            for(const file of files) {
+                const text = await extractTextFromFile(file);
+                currentFile.contextText = (currentFile.contextText || "") + "\n\n" + text;
+                const isPdf = file.name.endsWith('.pdf');
+                els.contextFilesList.innerHTML += `
+                    <span class="inline-flex items-center gap-1 px-2 py-1 bg-white border ${isPdf ? 'border-red-200 text-red-700' : 'border-gray-200 text-gray-700'} rounded text-xs font-medium shadow-sm">
+                        📄 ${file.name}
+                    </span>
+                `;
+            }
+            saveData(currentFile.id);
+        });
+
+        
+        // ============================================================
+        // 直接貼上 JSON 題庫匯入邏輯
+        // ============================================================
+        window.openPasteJsonModal = function() {
+            const modal = document.getElementById('pasteJsonModal');
+            const titleInput = document.getElementById('pasteJsonTitleInput');
+            const folderSelect = document.getElementById('pasteJsonFolderSelect');
+            if (titleInput && !titleInput.value.trim()) {
+                const nowStr = new Date().toLocaleDateString();
+                titleInput.value = `JSON 匯入題庫 (${nowStr})`;
+            }
+            if (folderSelect) {
+                const prevVal = folderSelect.value;
+                folderSelect.innerHTML = '<option value="">(未分類)</option>';
+                (appState.folders || []).forEach(f => {
+                    folderSelect.innerHTML += `<option value="${f.id}">📁 ${f.name}</option>`;
+                });
+                if (prevVal) folderSelect.value = prevVal;
+            }
+            if (modal) modal.classList.remove('hidden');
+        };
+
+        window.closePasteJsonModal = function() {
+            const modal = document.getElementById('pasteJsonModal');
+            if (modal) modal.classList.add('hidden');
+        };
+
+        window.fillJsonSample = function() {
+            const ta = document.getElementById('pasteJsonTextarea');
+            if (!ta) return;
+            const sample = [
+                {
+                    "question": "下列何者是糖解作用（Glycolysis）中主要的限速酵素？",
+                    "options": [
+                        "己糖激酶（Hexokinase）",
+                        "磷酸果糖激酶-1（Phosphofructokinase-1, PFK-1）",
+                        "丙酮酸激酶（Pyruvate kinase）",
+                        "磷酸甘油酸激酶（Phosphoglycerate kinase）"
+                    ],
+                    "answer": 1,
+                    "knowledgePoints": ["糖解作用", "限速酵素"],
+                    "explanation": "**PFK-1** 為糖解作用最關鍵的調控點與限速酵素，受 ATP 抑制、AMP 與果糖-2,6-雙磷酸活化。"
+                }
+            ];
+            ta.value = JSON.stringify(sample, null, 2);
+        };
+
+        function normalizeAnswerIndex(rawAns, optionCount) {
+            if (typeof rawAns === 'number' && Number.isInteger(rawAns)) {
+                if (rawAns >= 0 && rawAns < optionCount) return rawAns;
+                if (rawAns >= 1 && rawAns <= optionCount) return rawAns - 1;
+            }
+            if (typeof rawAns === 'string') {
+                const trimmed = rawAns.trim().toUpperCase();
+                const letterMap = { 'A': 0, 'B': 1, 'C': 2, 'D': 3, 'E': 4 };
+                if (trimmed in letterMap && letterMap[trimmed] < optionCount) {
+                    return letterMap[trimmed];
+                }
+                const parsedNum = parseInt(trimmed, 10);
+                if (!Number.isNaN(parsedNum)) {
+                    if (parsedNum >= 0 && parsedNum < optionCount) return parsedNum;
+                    if (parsedNum >= 1 && parsedNum <= optionCount) return parsedNum - 1;
+                }
+            }
+            return 0;
+        }
+
+        
+        function parseQuestionsFromJsonText(rawText) {
+            const cleaned = rawText.replace(/^\uFEFF/, '').replace(/```json/gi, '').replace(/```/g, '').trim();
+            const parsed = JSON.parse(cleaned);
+            const rawList = Array.isArray(parsed)
+                ? parsed
+                : (parsed && Array.isArray(parsed.questions) ? parsed.questions : null);
+            if (!rawList || rawList.length === 0) {
+                return null;
+            }
+            const normalizedQuestions = [];
+            for (let i = 0; i < rawList.length; i++) {
+                const item = rawList[i];
+                if (!item || typeof item !== 'object') {
+                    throw new Error(`第 ${i + 1} 題格式不正確。`);
+                }
+                const qText = (item.question || item.stem || item.title || '').toString().trim();
+                const opts = Array.isArray(item.options) ? item.options.map(o => String(o)) : [];
+                if (!qText || opts.length < 2) {
+                    throw new Error(`第 ${i + 1} 題缺少題幹 (question) 或選項少於 2 個 (options)。`);
+                }
+                const ansIdx = normalizeAnswerIndex(
+                    item.answer !== undefined ? item.answer : item.correctIndex,
+                    opts.length
+                );
+                normalizedQuestions.push({
+                    id: crypto.randomUUID(),
+                    question: qText,
+                    options: opts,
+                    answer: ansIdx,
+                    knowledgePoints: Array.isArray(item.knowledgePoints) ? item.knowledgePoints.map(String) : [],
+                    explanation: item.explanation ? String(item.explanation) : null,
+                    qaHistory: [],
+                    deleted: false
+                });
+            }
+            return normalizedQuestions;
+        }
+
+        window.importPastedJsonQuestions = async function() {
+            const titleInput = document.getElementById('pasteJsonTitleInput');
+            const folderSelect = document.getElementById('pasteJsonFolderSelect');
+            const ta = document.getElementById('pasteJsonTextarea');
+
+            const rawText = (ta ? ta.value : '').trim();
+            if (!rawText) {
+                showModal({ title: '內容為空', message: '請先貼上題庫 JSON 內容再按確認匯入。', type: 'alert' });
+                return;
+            }
+
+            let normalizedQuestions;
+            try {
+                normalizedQuestions = parseQuestionsFromJsonText(rawText);
+            } catch (err) {
+                showModal({ title: 'JSON 匯入失敗', message: err.message, type: 'alert' });
+                return;
+            }
+            if (!normalizedQuestions || normalizedQuestions.length === 0) {
+                showModal({ title: '找不到題目陣列', message: 'JSON 必須是題目陣列 `[ ... ]`，且至少包含 1 題。', type: 'alert' });
+                return;
+            }
+
+            const fileName = (titleInput && titleInput.value.trim()) ? titleInput.value.trim() : `JSON 匯入題庫 (${new Date().toLocaleDateString()})`;
+            const selectedFolderId = (folderSelect && folderSelect.value) ? folderSelect.value : null;
+            const newFileId = crypto.randomUUID();
+
+            appState.files.push({
+                id: newFileId,
+                name: fileName,
+                questions: normalizedQuestions,
+                progress: 0,
+                completed: false,
+                contextText: "",
+                folderId: selectedFolderId
+            });
+
+            await saveData(newFileId);
+            closePasteJsonModal();
+            if (ta) ta.value = '';
+            renderSidebar();
+            renderDashboard();
+            startQuiz(newFileId);
+        };
+
+        
+        const pasteJsonFilePicker = document.getElementById('pasteJsonFilePicker');
+        if (pasteJsonFilePicker) {
+            pasteJsonFilePicker.addEventListener('change', async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                try {
+                    const text = await file.text();
+                    const ta = document.getElementById('pasteJsonTextarea');
+                    const titleInput = document.getElementById('pasteJsonTitleInput');
+                    if (ta) ta.value = text;
+                    if (titleInput) {
+                        titleInput.value = file.name.replace(/\.json$/i, '');
+                    }
+                } catch (err) {
+                    showModal({ title: '讀取檔案失敗', message: err.message, type: 'alert' });
+                }
+                pasteJsonFilePicker.value = '';
+            });
+        }
+
+        
+        // ============================================================
+        // 單題即時語言切換引擎 (支援已有中英對照分割，以及純中文/純英文題目即時 AI 雙語補齊並快取)
+        // ============================================================
+        let currentQuestionDisplayMode = localStorage.getItem('question_display_mode') || 'bilingual';
+
+        function updateDisplayModeButtons() {
+            const container = document.getElementById('quizDisplayLangSwitcher');
+            if (!container) return;
+            const btns = container.querySelectorAll('button[data-mode]');
+            btns.forEach(btn => {
+                if (btn.getAttribute('data-mode') === currentQuestionDisplayMode) {
+                    btn.className = 'px-2.5 py-1 rounded-md font-semibold transition bg-purple-600 text-white shadow-sm';
+                } else {
+                    btn.className = 'px-2.5 py-1 rounded-md font-semibold transition text-gray-600 hover:text-gray-900';
+                }
+            });
+        }
+
+        function hasChineseChar(str) {
+            return /[\u4e00-\u9fff]/.test(str || '');
+        }
+
+        function hasEnglishWord(str) {
+            return /[a-zA-Z]{2,}/.test(str || '');
+        }
+
+        // 嘗試從既有字串解析出 { zh, en }
+        function splitBilingualQuestionText(q) {
+            if (q.questionZh && q.questionEn) {
+                return { zh: q.questionZh, en: q.questionEn };
+            }
+            const raw = (q.question || '').trim();
+            if (raw.includes('\n')) {
+                const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
+                const zhLines = lines.filter(l => hasChineseChar(l));
+                const enLines = lines.filter(l => !hasChineseChar(l) && hasEnglishWord(l));
+                if (zhLines.length > 0 && enLines.length > 0) {
+                    return { zh: zhLines.join('\n'), en: enLines.join('\n') };
+                }
+            }
+            return null;
+        }
+
+        function splitBilingualOptionText(optStr, idx, q) {
+            if (Array.isArray(q.optionsZh) && Array.isArray(q.optionsEn) && q.optionsZh[idx] && q.optionsEn[idx]) {
+                return { zh: q.optionsZh[idx], en: q.optionsEn[idx] };
+            }
+            const s = (optStr || '').trim();
+            // 匹配「中文內容 (English Option)」或「中文內容（English Option）」
+            const m = s.match(/^(.+?[\u4e00-\u9fff].*?)\s*[（(]([A-Za-z0-9\s\-.,/+%'"μβγαδ≤≥]+)[)）]$/);
+            if (m && hasEnglishWord(m[2])) {
+                return { zh: m[1].trim(), en: m[2].trim() };
+            }
+            return null;
+        }
+
+        function formatQuestionForDisplay(q, mode) {
+            if (mode === 'bilingual') {
+                if (q.questionZh && q.questionEn) {
+                    return `${q.questionZh}\n${q.questionEn}`;
+                }
+                return q.question;
+            }
+            const pair = splitBilingualQuestionText(q);
+            if (pair) {
+                return mode === 'zh' ? pair.zh : pair.en;
+            }
+            return q.question;
+        }
+
+        function formatOptionForDisplay(optStr, idx, q, mode) {
+            if (mode === 'bilingual') {
+                if (Array.isArray(q.optionsZh) && Array.isArray(q.optionsEn) && q.optionsZh[idx] && q.optionsEn[idx]) {
+                    return `${q.optionsZh[idx]} (${q.optionsEn[idx]})`;
+                }
+                return optStr;
+            }
+            const pair = splitBilingualOptionText(optStr, idx, q);
+            if (pair) {
+                return mode === 'zh' ? pair.zh : pair.en;
+            }
+            return optStr;
+        }
+
+        function questionNeedsBilingualTranslation(q, mode) {
+            if (q.questionZh && q.questionEn && Array.isArray(q.optionsZh) && Array.isArray(q.optionsEn)) {
+                return false;
+            }
+            const qPair = splitBilingualQuestionText(q);
+            if (qPair) return false;
+
+            const raw = q.question || '';
+            const hasZh = hasChineseChar(raw);
+            // 純中文題目卻切換成「中英對照」或「僅英文」
+            if (hasZh && (mode === 'bilingual' || mode === 'en')) return true;
+            // 純英文題目卻切換成「中英對照」或「僅中文」
+            if (!hasZh && hasEnglishWord(raw) && (mode === 'bilingual' || mode === 'zh')) return true;
+            return false;
+        }
+
+        async function ensureQuestionBilingualData(q, file) {
+            if (q._translating) return;
+            q._translating = true;
+            const statusEl = document.getElementById('onDemandTranslateStatus');
+            if (statusEl) statusEl.classList.remove('hidden');
+
+            try {
+                const prompt = `請將以下單選題轉換為精準的「繁體中文」與「專業醫學/理科英文」對照版本。
+原題幹：${q.question}
+原選項：${JSON.stringify(q.options)}
+
+請嚴格輸出 JSON 物件（選項數量與順序必須與原選項完全一致）：
+{
+  "questionZh": "繁體中文題幹",
+  "questionEn": "English question stem",
+  "optionsZh": ["繁體中文選項1", "繁體中文選項2"],
+  "optionsEn": ["English option 1", "English option 2"]
+}`;
+                const jsonStr = await callGemini(prompt, true, { maxOutputTokens: 900 }, 'gemini-3.5-flash-lite');
+                const res = JSON.parse(jsonStr);
+                if (res && res.questionZh && res.questionEn && Array.isArray(res.optionsZh) && Array.isArray(res.optionsEn) && res.optionsZh.length === q.options.length) {
+                    q.questionZh = res.questionZh.trim();
+                    q.questionEn = res.questionEn.trim();
+                    q.optionsZh = res.optionsZh.map(s => String(s).trim());
+                    q.optionsEn = res.optionsEn.map(s => String(s).trim());
+                    await saveData(file.id);
+                }
+            } catch (err) {
+                console.warn('單題雙語轉換失敗:', err);
+                showModal({
+                    title: '雙語切換提示',
+                    message: '無法自動翻譯此題為中英對照（請確認左側邊欄已設定有效的 Gemini API Key）：' + err.message,
+                    type: 'alert'
+                });
+            } finally {
+                q._translating = false;
+                if (statusEl) statusEl.classList.add('hidden');
+            }
+        }
+
+        window.setQuestionDisplayMode = async function(mode) {
+            currentQuestionDisplayMode = mode;
+            localStorage.setItem('question_display_mode', mode);
+            updateDisplayModeButtons();
+
+            const file = appState.files.find(f => f.id === appState.currentFileId);
+            if (!file) return;
+            const activeQuestions = getActiveQuestions(file);
+            const q = activeQuestions[file.progress];
+            if (!q) return;
+
+            if (questionNeedsBilingualTranslation(q, mode)) {
+                await ensureQuestionBilingualData(q, file);
+            }
+            renderQuiz();
+        };
+
+        window.startQuiz = function(fileId) {
+            appState.currentFileId = fileId;
+            const file = appState.files.find(f => f.id === fileId);
+            renderSidebar();
+            
+            if (file.completed) {
+                renderSummary();
+            } else {
+                switchView('quizView');
+                els.contextFilesList.innerHTML = '';
+                if(file.contextText && file.contextText.length > 0) {
+                     els.contextFilesList.classList.remove('hidden');
+                     els.contextFilesList.innerHTML = `<span class="inline-flex items-center gap-1 px-2 py-1 bg-white border border-purple-200 text-purple-700 rounded text-xs font-medium shadow-sm">📚 已載入輔助講義資料</span>`;
+                } else {
+                     els.contextFilesList.classList.add('hidden');
+                }
+                renderQuiz();
+            }
+        }
+
+        function renderQuiz() {
+            const file = appState.files.find(f => f.id === appState.currentFileId);
+            const activeQuestions = getActiveQuestions(file);
+
+            if(activeQuestions.length === 0) {
+                els.quizTitle.innerText = file.name;
+                els.quizQuestionText.innerText = "此題庫目前沒有可用的題目。";
+                els.quizOptionsArea.innerHTML = '';
+                els.quizProgressText.innerText = `進度：0 / 0`;
+                els.quizProgressBar.style.width = `0%`;
+                els.explanationArea.classList.add('hidden');
+                els.nextBtn.disabled = true;
+                return;
+            }
+
+            if (file.progress >= activeQuestions.length) file.progress = Math.max(0, activeQuestions.length - 1);
+            
+            const q = activeQuestions[file.progress];
+            const total = activeQuestions.length;
+
+            updateDisplayModeButtons();
+            els.quizTitle.innerText = file.name;
+            els.quizProgressText.innerText = `進度：${file.progress + 1} / ${total}`;
+            els.quizProgressBar.style.width = `${((file.progress) / total) * 100}%`;
+            els.quizQuestionText.innerText = formatQuestionForDisplay(q, currentQuestionDisplayMode);
+
+            if (questionNeedsBilingualTranslation(q, currentQuestionDisplayMode) && !q._translating) {
+                ensureQuestionBilingualData(q, file).then(() => {
+                    if (appState.currentFileId === file.id) renderQuiz();
+                });
+            }
+            
+            if (q.isMarked) {
+                els.toggleMarkBtn.classList.remove('text-gray-400');
+                els.toggleMarkBtn.classList.add('text-yellow-500');
+            } else {
+                els.toggleMarkBtn.classList.add('text-gray-400');
+                els.toggleMarkBtn.classList.remove('text-yellow-500');
+            }
+            els.toggleMarkBtn.onclick = () => { q.isMarked = !q.isMarked; saveData(file.id); renderQuiz(); };
+
+            els.quizOptionsArea.innerHTML = '';
+            const labels = ['A', 'B', 'C', 'D', 'E'];
+            q.options.forEach((opt, idx) => {
+                const displayOpt = formatOptionForDisplay(opt, idx, q, currentQuestionDisplayMode);
+                const btn = document.createElement('button');
+                let stateClasses = "border-gray-100";
+                
+                if (q.userAnswer !== undefined && q.userAnswer !== null) {
+                    btn.disabled = true;
+                    if (idx === q.answer) stateClasses = "border-green-500 bg-green-50 text-green-800";
+                    else if (idx === q.userAnswer) stateClasses = "border-red-500 bg-red-50 text-red-800";
+                    else stateClasses = "border-gray-100 opacity-50";
+                } else {
+                    btn.onclick = () => selectOption(idx);
+                }
+                
+                btn.className = `w-full text-left p-4 rounded-xl border-2 transition-all duration-200 font-medium flex gap-3 items-start ${stateClasses} ${btn.disabled ? '' : 'hover:border-purple-300 hover:bg-purple-50'}`;
+                btn.innerHTML = `
+                    <span class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 text-sm font-bold bg-white shadow-sm border ${btn.disabled && idx === q.answer ? 'text-green-600 border-green-200' : 'text-gray-500'}">${labels[idx]}</span>
+                    <span class="pt-0.5 leading-relaxed">${displayOpt}</span>
+                `;
+                els.quizOptionsArea.appendChild(btn);
+            });
+
+            if (file.progress > 0) els.prevBtn.classList.remove('hidden');
+            else els.prevBtn.classList.add('hidden');
+
+            if (q.userAnswer !== undefined && q.userAnswer !== null) {
+                els.nextBtn.disabled = false;
+                els.nextBtn.innerText = (file.progress === total - 1) ? '完成測驗 ➔' : '下一題 ➔';
+                showExplanationArea(q);
+            } else {
+                els.nextBtn.disabled = true;
+                els.nextBtn.innerText = '請先作答';
+                els.explanationArea.classList.add('hidden');
+                els.explanationArea.classList.remove('opacity-100');
+            }
+            saveData(file.id);
+        }
+
+        async function generateExplanationForQuestion(q, file, index) {
+            els.explanationArea.classList.remove('hidden');
+            setTimeout(() => els.explanationArea.classList.add('opacity-100'), 50);
+            els.explanationLoader.classList.remove('hidden');
+            els.explanationText.innerHTML = '';
+            els.qaHistory.innerHTML = '';
+            updateExplainModelBadge();
+
+            try {
+                let ctxStr = file.contextText ? `\n【參考講義】\n${file.contextText.substring(0, 8000)}` : "";
+                let optionsText = q.options.map((opt, i) => `${['A','B','C','D','E'][i]}. ${opt}`).join('\n');
+                const chosenModel = getSelectedExplainModel();
+
+                const prompt = `
+您是一位專業的大學醫學與理科家教。請用**繁體中文**進行詳細解說，所有專有名詞必須標註 \`中文 (English)\`。
+【題目】${q.question}
+【選項】
+${optionsText}
+【正確解答】${['A','B','C','D','E'][q.answer]}
+【學生選擇】${['A','B','C','D','E'][index]}
+
+任務要求：
+1. **核心考點與原理**：先點出本題考查的核心觀念、機轉或原理與解題切入點。
+2. **逐選項詳細解析**：務必針對「每一個選項（A、B、C、D、E）」逐一分析，清楚說明正確選項的理由，以及錯誤選項錯在哪裡（例如條件限制、因果倒置、定義混淆等）。
+3. **作答診斷與易錯陷阱**：針對學生所選的答案，指出思考盲點或常見考試陷阱，並提供記憶重點提示。
+4. 輸出包含 Markdown 格式的詳細中文解析。
+
+請嚴格輸出 JSON 格式：
+{
+  "knowledgePoints": ["知識點1", "知識點2"],
+  "explanation": "詳細的 Markdown 解析內容（包含核心考點、各選項分析、盲點與易錯陷阱）..."
+}${ctxStr}`;
+                const jsonStr = await callGemini(prompt, true, { maxOutputTokens: 1600 }, chosenModel);
+                const res = JSON.parse(jsonStr);
+                q.knowledgePoints = res.knowledgePoints || [];
+                q.explanation = res.explanation || '';
+                if (!q.qaHistory) q.qaHistory = [];
+                saveData(file.id);
+                showExplanationArea(q);
+            } catch (err) {
+                els.explanationText.innerHTML = `<div class="text-red-600 text-sm flex items-center justify-between gap-2"><span>解析生成失敗：${err.message}</span><button type="button" onclick="retryCurrentExplanation()" class="px-3 py-1 bg-indigo-600 text-white rounded-lg text-xs font-medium hover:bg-indigo-700 whitespace-nowrap">重新生成</button></div>`;
+            } finally {
+                els.explanationLoader.classList.add('hidden');
+            }
+        }
+
+        window.retryCurrentExplanation = function() {
+            const file = appState.files.find(f => f.id === appState.currentFileId);
+            if (!file) return;
+            const activeQuestions = getActiveQuestions(file);
+            const q = activeQuestions[file.progress];
+            if (!q || q.userAnswer === undefined || q.userAnswer === null) return;
+            generateExplanationForQuestion(q, file, q.userAnswer);
+        };
+
+        async function selectOption(index) {
+            const file = appState.files.find(f => f.id === appState.currentFileId);
+            const activeQuestions = getActiveQuestions(file);
+            const q = activeQuestions[file.progress];
+            
+            q.userAnswer = index;
+            q.isCorrect = (index === q.answer);
+            renderQuiz(); 
+            
+            await generateExplanationForQuestion(q, file, index);
+        }
+
+        function showExplanationArea(q) {
+            els.explanationArea.classList.remove('hidden');
+            setTimeout(() => els.explanationArea.classList.add('opacity-100'), 50);
+            els.explanationLoader.classList.add('hidden');
+            
+            if (q.explanation) {
+                let formattedExp = q.explanation.replace(/\n/g, '<br>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+                let kpTags = (q.knowledgePoints || []).map(kp => 
+                    `<span class="inline-block bg-white text-indigo-700 px-3 py-1 rounded-full text-xs font-bold border border-indigo-200 shadow-sm mr-2 mb-2">📌 ${kp}</span>`
+                ).join('');
+                els.explanationText.innerHTML = `<div class="mb-4">${kpTags}</div><div>${formattedExp}</div>`;
+            } else {
+                 els.explanationText.innerHTML = `<span class="text-gray-500 italic">尚未生成解析。</span>`;
+            }
+            renderQAHistory(q);
+        }
+
+        els.nextBtn.addEventListener('click', () => {
+            const file = appState.files.find(f => f.id === appState.currentFileId);
+            const activeQuestions = getActiveQuestions(file);
+            if (file.progress < activeQuestions.length - 1) {
+                file.progress++;
+                renderQuiz();
+            } else {
+                file.completed = true;
+                saveData(file.id);
+                renderSummary();
+            }
+        });
+
+        els.prevBtn.addEventListener('click', () => {
+            const file = appState.files.find(f => f.id === appState.currentFileId);
+            if (file.progress > 0) {
+                file.progress--;
+                renderQuiz();
+            }
+        });
+
+        els.qaSubmitBtn.addEventListener('click', async () => {
+            const val = els.qaInput.value.trim();
+            if (!val) return;
+            const file = appState.files.find(f => f.id === appState.currentFileId);
+            const activeQuestions = getActiveQuestions(file);
+            const q = activeQuestions[file.progress];
+            if (!q.qaHistory) q.qaHistory = [];
+
+            q.qaHistory.push({ role: 'user', text: val });
+            els.qaInput.value = '';
+            renderQAHistory(q);
+            saveData(file.id);
+
+            els.qaSubmitBtn.disabled = true; els.qaSubmitBtn.innerText = '思考中...';
+            try {
+                let historyTxt = q.qaHistory.map(m => `${m.role === 'user' ? '學生' : '導師'}: ${m.text}`).join('\n');
+                let ctxStr = file.contextText ? `\n【參考講義】\n${file.contextText.substring(0, 10000)}` : "";
+                const prompt = `您是一位專業家教。請用**繁體中文**並標註 \`中文 (English)\` 專有名詞回答學生。
+【題目】${q.question}
+【歷史對話】\n${historyTxt}\n${ctxStr}\n請直接輸出您的回答：`;
+                const reply = await callGemini(prompt, false);
+                q.qaHistory.push({ role: 'ai', text: reply });
+                saveData(file.id);
+                renderQAHistory(q);
+            } catch (err) {
+                q.qaHistory.push({ role: 'ai', text: `抱歉發生錯誤：${err.message}` });
+                renderQAHistory(q);
+            } finally {
+                els.qaSubmitBtn.disabled = false; els.qaSubmitBtn.innerText = '發問';
+            }
+        });
+
+        function renderQAHistory(q) {
+            els.qaHistory.innerHTML = '';
+            if (!q.qaHistory || q.qaHistory.length === 0) return;
+            q.qaHistory.forEach(msg => {
+                const div = document.createElement('div');
+                div.className = `flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`;
+                const innerClass = msg.role === 'user' ? 'bg-purple-600 text-white rounded-l-2xl rounded-tr-2xl' : 'bg-white border border-indigo-100 text-gray-700 rounded-r-2xl rounded-tl-2xl shadow-sm';
+                div.innerHTML = `<div class="max-w-[85%] px-4 py-2 text-sm ${innerClass}">${msg.text.replace(/\n/g, '<br>')}</div>`;
+                els.qaHistory.appendChild(div);
+            });
+            els.qaHistory.scrollTop = els.qaHistory.scrollHeight;
+        }
+
+        function renderSummary() {
+            switchView('summaryView');
+            const file = appState.files.find(f => f.id === appState.currentFileId);
+            const activeQuestions = getActiveQuestions(file);
+            
+            const total = activeQuestions.length;
+            const correctCount = activeQuestions.filter(q => q.isCorrect).length;
+            const accuracy = total > 0 ? Math.round((correctCount / total) * 100) : 0;
+
+            els.summaryScore.innerText = `${accuracy}%`;
+            els.summaryScore.className = `text-5xl font-bold ${accuracy >= 80 ? 'text-green-600' : (accuracy >= 60 ? 'text-yellow-500' : 'text-red-500')}`;
+            els.summaryDetails.innerText = `答對 ${correctCount} / ${total} 題`;
+
+            let allKps = new Set();
+            activeQuestions.forEach(q => { if(q.knowledgePoints) q.knowledgePoints.forEach(kp => allKps.add(kp)); });
+            els.kpCheckboxContainer.innerHTML = '';
+            if (allKps.size > 0) {
+                Array.from(allKps).forEach(kp => {
+                    els.kpCheckboxContainer.innerHTML += `
+                        <label class="inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-indigo-100 rounded-lg cursor-pointer hover:bg-indigo-50 transition shadow-sm">
+                            <input type="checkbox" value="${kp}" class="kp-checkbox w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500">
+                            <span class="text-sm font-medium text-indigo-900">${kp}</span>
+                        </label>`;
+                });
+            } else {
+                els.kpCheckboxContainer.innerHTML = '<span class="text-sm text-indigo-500">尚無足夠的知識點數據。</span>';
+            }
+
+            els.summaryMistakesList.innerHTML = '';
+            activeQuestions.forEach((q, i) => {
+                const isCorrect = q.isCorrect;
+                const answered = q.userAnswer !== undefined && q.userAnswer !== null;
+                let formattedExp = (q.explanation || '無解析').replace(/\n/g, '<br>').replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+                
+                let qaHtml = '';
+                if (q.qaHistory && q.qaHistory.length > 0) {
+                    qaHtml = '<div class="mt-4 border-t border-gray-200 pt-4"><div class="font-bold text-indigo-700 mb-2">💬 您的對話與提問紀錄：</div>';
+                    q.qaHistory.forEach(msg => {
+                        const isUser = msg.role === 'user';
+                        qaHtml += `<div class="mb-2 text-sm"><span class="font-bold ${isUser ? 'text-purple-600' : 'text-gray-600'}">${isUser ? '您' : 'AI導師'}:</span> <span class="text-gray-700">${msg.text.replace(/\n/g, '<br>')}</span></div>`;
+                    });
+                    qaHtml += '</div>';
+                }
+
+                const item = document.createElement('div');
+                item.className = `bg-white p-6 rounded-2xl shadow-sm border relative overflow-hidden ${isCorrect ? 'border-green-200' : 'border-red-200'}`;
+                
+                const userAnswerTxt = answered ? `${['A','B','C','D','E'][q.userAnswer]}. ${q.options[q.userAnswer]}` : '未作答';
+                const correctAnswerTxt = `${['A','B','C','D','E'][q.answer]}. ${q.options[q.answer]}`;
+
+                item.innerHTML = `
+                    <div class="absolute top-0 left-0 w-2 h-full ${isCorrect ? 'bg-green-400' : 'bg-red-400'}"></div>
+                    <div class="pl-4">
+                        <div class="font-bold ${isCorrect ? 'text-green-600' : 'text-red-600'} mb-2">第 ${i + 1} 題 ${isCorrect ? '✅ (答對)' : '❌ (答錯)'}</div>
+                        <div class="text-gray-800 font-medium mb-4 whitespace-pre-line">${q.question}</div>
+                        <div class="text-sm text-gray-500 mb-1">您的作答：<span class="${isCorrect ? 'text-green-600 font-bold' : 'line-through text-red-400'}">${userAnswerTxt}</span></div>
+                        ${!isCorrect ? `<div class="text-sm text-green-600 font-bold mb-4">正確解答：${correctAnswerTxt}</div>` : ''}
+                        <div class="bg-gray-50 p-4 rounded-xl text-sm text-gray-700 leading-relaxed border border-gray-100 markdown-body mt-3">
+                            <strong>導師解析：</strong><br><br>${formattedExp}
+                        </div>
+                        ${qaHtml}
+                    </div>
+                `;
+                els.summaryMistakesList.appendChild(item);
+            });
+            renderSidebar();
+        }
+
+        els.addCustomKpBtn.addEventListener('click', () => {
+            const val = els.customKpInput.value.trim();
+            if(val) {
+                const label = document.createElement('label');
+                label.className = "inline-flex items-center gap-2 px-3 py-1.5 bg-indigo-100 border border-indigo-300 rounded-lg cursor-pointer hover:bg-indigo-200 transition shadow-sm";
+                label.innerHTML = `<input type="checkbox" value="${val}" class="kp-checkbox w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500" checked><span class="text-sm font-bold text-indigo-900">${val} <span class="text-xs font-normal text-indigo-600">(自訂)</span></span>`;
+                els.kpCheckboxContainer.appendChild(label);
+                els.customKpInput.value = '';
+            }
+        });
+        
+        els.customKpInput.addEventListener('keypress', (e) => {
+            if(e.key === 'Enter') els.addCustomKpBtn.click();
+        });
+
+        els.generateCustomBtn.addEventListener('click', async () => {
+            const count = els.customQuizCount.value;
+            const checkboxes = document.querySelectorAll('.kp-checkbox:checked');
+            const selectedKps = Array.from(checkboxes).map(cb => cb.value);
+            const langCfg = getSelectedLanguageConfig();
+            showOverlay(langCfg.overlayCustom(count));
+
+            try {
+                let focusStr = selectedKps.length > 0 ? `請特別針對以下知識點出題：${selectedKps.join(', ')}` : "請綜合該份教材出題";
+                const prompt = `您是專業醫學/理科教授。請生成 ${count} 題全新的單選題。
+${focusStr}
+語言格式要求：
+${langCfg.promptRule}
+
+請嚴格輸出 JSON 格式的 Array（"answer" 為正確選項的 0 起始索引值）。`;
+                const jsonStr = await callGemini(prompt, true);
+                const questions = JSON.parse(jsonStr);
+                
+                if (questions.length > 0) {
+                    questions.forEach(q => { q.id = crypto.randomUUID(); q.deleted = false; });
+                    const newFileId = crypto.randomUUID();
+                    appState.files.push({
+                        id: newFileId, name: `AI 特訓卷 (${selectedKps.length>0 ? selectedKps[0]+'等' : '綜合'}) [${langCfg.label}]`, questions: questions, progress: 0, completed: false, contextText: "", folderId: null
+                    });
+                    await saveData(newFileId);
+                    startQuiz(newFileId);
+                }
+            } catch (err) {
+                showModal({ title: '生成失敗', message: err.message, type: 'alert' });
+            }
+            hideOverlay();
+        });
+
+    </script>
+</body>
+</html>
